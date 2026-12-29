@@ -1,5 +1,5 @@
 # Builds the iPhone app on GitHub's Mac computers, so no Mac is needed.
-# It starts by itself after you upload the files. Result: "glasses-app" under Artifacts.
+# It starts by itself after you upload the files. Result: "glasses-app-..." under Artifacts.
 name: Build iPhone app
 
 on:
@@ -11,7 +11,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    # Two kinds of Mac, because either line can be slow. One green check is enough.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +65,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: glasses-app
+          name: glasses-app-${{ matrix.runner }}
           path: ClaudeVision/ios/ClaudeVision.ipa
           retention-days: 30
