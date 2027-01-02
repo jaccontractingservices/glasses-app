@@ -330,6 +330,25 @@ final class LongEar {
     }
 }
 
+/// Speaks to her, in the glasses while they are the microphone.
+@MainActor
+final class Voice {
+    private let talker = AVSpeechSynthesizer()
+    init() { talker.usesApplicationAudioSession = true }
+    var speaking: Bool { talker.isSpeaking }
+    func stop() { talker.stopSpeaking(at: .immediate) }
+    func say(_ t: String) {
+        Task {
+            // right after a picture the glasses need a moment before they can play sound again
+            if Listener.useGlasses { for _ in 0..<60 where !Listener.onGlasses { try? await Task.sleep(for: .milliseconds(100)) }; try? await Task.sleep(for: .milliseconds(300)) }
+            let u = AVSpeechUtterance(string: t)
+            u.voice = AVSpeechSynthesisVoice(language: "en-US")
+            u.rate = 0.5
+            talker.speak(u)
+        }
+    }
+}
+
 /// Short tones in the glasses.
 @MainActor
 enum Tone {

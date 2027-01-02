@@ -37,7 +37,7 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
     func reload() { problem = ""; if let u = Self.link(Key.load()) { web.load(URLRequest(url: u)) } }
 
     func run(_ what: String, _ args: [String: Any]) async -> [String: Any] {
-        let js = what == "visit" ? "return await window.JACGlasses.visit(id, n, text, at, log)" : "return await window.JACGlasses.photo(id, n, b, at)"
+        let js = what == "ask" ? "return await window.JACGlasses.ask(id, text)" : what == "visit" ? "return await window.JACGlasses.visit(id, n, text, at, log)" : "return await window.JACGlasses.photo(id, n, b, at)"
         do { return try await web.callAsyncJavaScript(js, arguments: args, in: nil, contentWorld: .page) as? [String: Any] ?? [:] } catch { return ["error": "JAC App is still opening. It will send by itself."] }
     }
 

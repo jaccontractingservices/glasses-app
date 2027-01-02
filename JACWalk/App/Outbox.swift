@@ -11,6 +11,7 @@ final class Outbox: ObservableObject {
     @Published var problem: String?
     /// What JAC App did with the last item.
     var onSent: ((Item, String, Bool) -> Void)?
+    var onStuck: (() -> Void)?
     private var working = false, slow = 5
     private let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("outbox")
 
@@ -50,6 +51,7 @@ final class Outbox: ObservableObject {
             }
             let why = o["error"] as? String ?? "No signal. It will send by itself.", code = (o["status"] as? NSNumber)?.intValue ?? 0
             problem = why
+            onStuck?()
             // these never fix themselves: keep the item on the phone and move on to the next
             if [400, 404, 413, 415].contains(code), let i = waiting.firstIndex(where: { $0.id == item.id }) { waiting[i].problem = why; save(); continue }
             slow = min(slow * 2, 120)

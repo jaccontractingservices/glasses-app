@@ -81,6 +81,22 @@ struct Home: View {
     }
 }
 
+/// What nobody has talked about yet.
+struct Questions: View {
+    let list: [String]
+    let again: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Ask before you go").font(.subheadline.bold())
+                Spacer()
+                Button("Say again", action: again).font(.subheadline)
+            }
+            ForEach(list, id: \.self) { q in Text("• " + q).font(.subheadline) }
+        }.padding(10).background(Color.white.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
 /// Sits above the estimate during a walkthrough, so she can watch it fill in.
 struct WalkBar: View {
     @ObservedObject var walk: Walk
@@ -112,6 +128,7 @@ struct WalkBar: View {
                 Button { details.toggle() } label: { Image(systemName: details ? "chevron.up" : "chevron.down").frame(width: 44, height: 32) }.accessibilityLabel("Details")
             }
             Text(status).font(.subheadline).lineLimit(2)
+            if !walk.questions.isEmpty { Questions(list: walk.questions) { walk.repeatQuestions() } }
             if details {
                 Text(gear).font(.caption)
                 if walk.pictures > 0 { Text(counts).font(.caption) }
@@ -121,7 +138,7 @@ struct WalkBar: View {
             HStack {
                 Button { walk.toggleNotes() } label: { Text(on ? "Pause" : "Listen").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
                 Button { walk.picture() } label: { Text("Picture").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered).disabled(!glasses.ready)
-                Button { walk.end() } label: { Text("Finish").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent).disabled(!walk.busy.isEmpty)
+                Button { walk.finish() } label: { Text("Finish").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent).disabled(!walk.busy.isEmpty)
             }
         }.padding(12).foregroundStyle(.white).tint(.orange)
     }

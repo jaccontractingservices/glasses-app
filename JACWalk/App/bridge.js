@@ -20,7 +20,7 @@ Reply with one JSON object and nothing else. Use "" or [] for anything that was 
 "heavy":["big or heavy things that have to be moved"],
 "model":"builder or model name of the home",
 "notes":[{"about":"Interior painting|Flooring|Backsplash|Colors|Schedule|Access and pets|Furniture|Repairs|Exterior|Other work|Budget","text":"one short, clear fact in plain English"}],
-"check":["something important for the price that was unclear, as a short question to ask the client. Do not ask for feet or inches: a backsplash or a room with no unit is in feet"]}
+"check":[]}
 
 Rules:
 - Every note is a short fact written by you, never a copied sentence. Good: "Gate code is 4471." "Fix the nail holes behind the TV."
@@ -73,6 +73,30 @@ function apply(j,o,said){const did=[],low=said.toLowerCase(),has=r=>r.test(low),
  // colors: only a decided one goes on a room
  const ideas=[];for(const c of arr(o.colors,12)){const n=txt(c?.color,60);const at=low.indexOf(n.toLowerCase().split(' ')[0]);if(!n||at<0||/\b(sister|brother|neighbor|friend|mom|mother|daughter|son)\b/.test(low.slice(Math.max(0,at-45),at)))continue;const w=txt(c.where,80);let put=0;if(yes(c.decided)&&w)for(const q of w.split(/,|\band\b|&/))for(const r of roomsOf(j,q)){r.color=n;put=1}if(put)did.push(n+' in '+w);else if(!yes(c.decided)||!w)ideas.push(n+(yes(c.decided)?'':' (idea, not decided)'))}
  return{did,ask,ideas}}
+// what a job like this needs to be priced, and the words that show it already came up
+const NEED=[
+ [j=>j.svc.int,/bedroom|bathroom|kitchen|living|great room|hall|whole (house|home)|entire|every room/,'Which rooms are getting painted?'],
+ [j=>j.svc.int,/closet/,'Are closets included?'],
+ [j=>j.svc.int,/ceiling/,'Are the ceilings getting painted?'],
+ [j=>j.svc.int,/baseboard|trim/,'Are baseboards and doors getting painted?'],
+ [j=>j.svc.int,/hole|crack|repair|patch|damage|stain|dent/,'Are there any holes, cracks or stains to repair?'],
+ [j=>j.svc.int||j.svc.ext,/colou?r|gray|grey|white|beige|blue|green|sherwin|benjamin|alabaster/,'Do they have paint colors in mind?'],
+ [j=>j.svc.ext,/soffit|gutter|front door|trim|garage door/,'For outside, are the trim, soffits and front door included?'],
+ [j=>j.svc.floor&&!(j.meas||[]).some(m=>m.s==='floor')&&!num(j.p.fsf),/^$/,'What are the room measurements for the floor?'],
+ [j=>j.svc.floor,/carpet|remove|tear|pull up|take out|existing|concrete/,'What floor is there now, and are we removing it?'],
+ [j=>j.svc.floor,/baseboard/,'Do the baseboards stay, get reinstalled, or get replaced?'],
+ [j=>j.svc.floor&&num(j.stories)>1,/stair|step/,'Are we doing the stairs?'],
+ [j=>j.svc.bs&&!(j.meas||[]).some(m=>m.s==='bs')&&!num(j.p.bssf),/^$/,'What are the backsplash measurements, in feet?'],
+ [j=>j.svc.bs,/(buy|bought|pick|picked|supply|provide|have|got|choose|chose|order).{0,40}tile|tile.{0,40}(buy|bought|pick|supply|provide|store|order)/,'Who is buying the backsplash tile?'],
+ [j=>j.svc.bs,/(existing|old|current|remove|take (off|out|down)|tear).{0,40}(tile|backsplash)|(tile|backsplash).{0,40}(existing|old|remove|tear|there now)|no backsplash/,'Is there an old backsplash to remove?'],
+ [j=>j.svc.trim||j.svc.lanai||j.svc.dry||j.svc.bath,/\d/,'What are the measurements?'],
+ [j=>j.svc.acc,/shiplap|slat|board|limewash|stone|tile|style|picture|wood/,'What style do they want for the accent wall, and how big is it?'],
+ [()=>1,/furnitur|sectional|couch|sofa|empty|vacant|movers?\b|moved? (in|out)|move the/,'What furniture has to be moved?'],
+ [()=>1,/january|february|march|april|may\b|june|july|august|september|october|november|december|next (week|month)|asap|as soon|before|deadline|by the|no rush|whenever/,'When do they want the work done?'],
+ [()=>1,/\bdogs?\b|\bcats?\b|\bpets?\b|gate|lockbox|code|\bkey\b|hoa/,'Any pets, gate code or HOA rules?'],
+ [()=>1,/budget|spend|afford|thousand|\$/,'Is there a budget they want to stay under?']];
+const missing=(j,t)=>{const low=t.toLowerCase();return NEED.filter(([w,r])=>w(j)&&!r.test(low)).map(x=>x[2])};
+async function organize(t){let o=null;for(const c of pieces(t.slice(0,120000))){const r=await post('/api/ai',JSON.stringify({j:1,q:ASK(c,o&&JSON.stringify(o).slice(0,6000))}));if(!r.json||typeof r.json!=='object'||!Array.isArray(r.json.notes))throw Error('Organizing your notes. It will try again.');o=r.json}return o}
 // the notes she reads: short lines under the work they belong to
 const PAINTED=/^(paint|no (trim|doors?|closets?|ceilings?)|(trim|doors?|closets?|ceilings?) (are|is|will) )/i;
 const HEAD=['Interior painting','Colors','Flooring','Backsplash','Exterior','Repairs','Other work','Furniture','Schedule','Access and pets','Budget'];
@@ -82,8 +106,8 @@ function write(o,x){const g={},seen=new Set(),add=(h,t)=>{t=txt(t,220);if(!t||/^
  if(rooms.length&&yep.length)add('Interior painting','Also paint: '+yep.join(', '));if(rooms.length&&nope.length)add('Interior painting','Not included: '+nope.join(', '));
  if(x.ideas.length)add('Colors','Thinking about: '+x.ideas.map(i=>i.replace(' (idea, not decided)','')).join(', '));
  for(const n of arr(o.notes,40)){if(rooms.length&&/^(interior painting|other work)$/i.test(n?.about||'')&&PAINTED.test(txt(n.text,220))&&txt(n.text,220).length<70&&!/\d|first|before|after|only|except/i.test(n.text))continue;const h=HEAD.find(h=>h.toLowerCase()===String(n?.about||'').toLowerCase())||'Other work';add(h,n?.text)}
- const ck=[...x.ask,...arr(o.check,6).map(c=>txt(c,200)).filter(c=>c&&!/square footage|total sq/i.test(c))].filter((c,i,a)=>a.findIndex(y=>y.toLowerCase()===c.toLowerCase())===i);
- const out=HEAD.filter(h=>g[h]).map(h=>h.toUpperCase()+'\n'+g[h].map(t=>'- '+t).join('\n'));if(ck.length)out.push('CHECK WITH THE CLIENT\n'+ck.slice(0,6).map(t=>'- '+t).join('\n'));return out.join('\n\n')}
+ const ck=[...x.ask,...x.miss.slice(0,8)].filter((c,i,a)=>a.findIndex(y=>y.toLowerCase()===c.toLowerCase())===i);
+ const out=HEAD.filter(h=>g[h]).map(h=>h.toUpperCase()+'\n'+g[h].map(t=>'- '+t).join('\n'));if(ck.length)out.push('CHECK WITH THE CLIENT\n'+ck.slice(0,8).map(t=>'- '+t).join('\n'));return out.join('\n\n')}
 
 const post=(p,b,h)=>fetch(p,{method:'POST',body:b,headers:h||{'content-type':'application/json'}}).then(async r=>{const o=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(o.error||'JAC App did not answer'),{status:r.status});return o});
 const JA=()=>window.JAC,job=id=>{if(!JA()||!Object.keys(JA().J||{}).length)throw Error('JAC App is still opening. It will send by itself.');const j=JA().J[id];if(j)JA().norm(j);return j};
@@ -93,9 +117,12 @@ const safe=f=>async(...a)=>{try{return await f(...a)}catch(e){return{error:Strin
 window.JACGlasses={
  state(){const a=JA();if(!a||!a.S)return{};const j=a.S.tab==='est'&&a.J[a.S.cur];return j?{id:j.id,client:j.client||'New estimate',open:j.status==='estimate'}:{}},
  visit:safe(async(id,n,text,at,log)=>{let j=job(id);if(!j)return{error:'That estimate is gone',status:404};if(seen(j,n))return{ok:1,did:[]};const t=String(text||'').replace(/\s+/g,' ').trim(),L=txt(log,1800);
-  let o=null;if(t.length>15)for(const c of pieces(t.slice(0,120000))){const r=await post('/api/ai',JSON.stringify({j:1,q:ASK(c,o&&JSON.stringify(o).slice(0,6000))}));if(!r.json||typeof r.json!=='object'||!Array.isArray(r.json.notes))throw Error('Organizing your notes. It will try again.');o=r.json}
+  const o=t.length>15?await organize(t):null;
   j=job(id);if(!j)return{error:'That estimate is gone',status:404};if(seen(j,n))return{ok:1,did:[]};mark(j,n);if(L)j.wlog=L;if(!o){await save(j);return{ok:1,none:1,did:[]}}
-  let x={did:[],ask:[],ideas:[]};try{x=apply(j,o,t)}catch{}x.low=t.toLowerCase();const w=write(o,x);if(w){const d=new Date(at||Date.now()).toLocaleDateString('en-US',{month:'short',day:'numeric'});j.walk=(j.walk?j.walk.trimEnd()+'\n\n':'')+'VISIT '+d+'\n\n'+w}await save(j);return{ok:1,did:x.did,...(w?{}:{none:1})}}),
+  let x={did:[],ask:[],ideas:[]};try{x=apply(j,o,t)}catch{}x.low=t.toLowerCase();x.miss=missing(j,t);const w=write(o,x);if(w){const d=new Date(at||Date.now()).toLocaleDateString('en-US',{month:'short',day:'numeric'});j.walk=(j.walk?j.walk.trimEnd()+'\n\n':'')+'VISIT '+d+'\n\n'+w}await save(j);return{ok:1,did:x.did,...(w?{}:{none:1})}}),
+ // before she leaves: what is still missing. Nothing is saved here
+ ask:safe(async(id,text)=>{const j=job(id);if(!j)return{error:'That estimate is gone',status:404};const t=String(text||'').replace(/\s+/g,' ').trim(),c=JSON.parse(JSON.stringify(j));c.svc=c.svc||{};c.p=c.p||{};let ask=[];if(t.length>15)try{ask=apply(c,await organize(t),t).ask.filter(x=>/\?$/.test(x))}catch(e){for(const k in SAID)if(SAID[k].test(t.toLowerCase())&&['int','floor','bs','acc'].includes(k))c.svc[k]=1}
+  return{ok:1,q:[...ask,...missing(c,t)].slice(0,7)}}),
  photo:safe(async(id,n,b,at)=>{let j=job(id);if(!j)return{error:'That estimate is gone',status:404};if(seen(j,n))return{ok:1};const on=Object.keys(j.svc||{}).filter(k=>j.svc[k]&&SV[k]);let r={};try{if(b.length<3e6)r=await post('/api/ai',JSON.stringify({see:b,w:on}))}catch{}
   const s=r.s&&r.s!=='other'&&SV[r.s]&&(!on.length||on.includes(r.s))?r.s:on.length===1?on[0]:r.s||'';const u=Uint8Array.from(atob(b),c=>c.charCodeAt(0)),up=await post('/api/blob',u,{'content-type':'image/jpeg'});
   j=job(id);if(!j||seen(j,n))return j?{ok:1}:{error:'That estimate is gone',status:404};mark(j,n);j.photos.push({id:up.id,s,note:txt(r.note,140),at,auto:1,...(r.s?{seen:1}:{})});await save(j);return{ok:1,service:SV[s]||''}})};
