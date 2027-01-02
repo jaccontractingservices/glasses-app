@@ -147,10 +147,30 @@ window.JACGlasses={
 // the button, right under the steps of an open estimate
 const tell=m=>{try{webkit.messageHandlers.jac.postMessage(m)}catch{}};
 function place(){const s=window.JACGlasses.state(),bar=document.querySelector('#app .steps'),b=document.getElementById('walkb');if(!s.id||!s.open||!bar||JA().S.step!=='est'){b&&b.remove();document.getElementById('walkm')?.remove();return}if(b&&b.dataset.id===s.id&&b.previousElementSibling===bar)return;b&&b.remove();document.getElementById('walkm')?.remove();const x=document.createElement('button');x.id='walkb';x.dataset.id=s.id;x.className='go';x.style.cssText='width:100%;min-height:54px;margin:0 0 14px;font-size:18px';x.textContent=document.documentElement.lang==='es'?'Empezar recorrido':'Start walkthrough';x.onclick=()=>tell({start:s.id,client:s.client,words:names()});bar.after(x);const m=document.createElement('button');m.id='walkm';m.style.cssText='display:block;width:100%;min-height:44px;margin:-8px 0 12px;background:none;border:0;color:inherit;opacity:.75;font-size:15px;text-decoration:underline';m.textContent=document.documentElement.lang==='es'?'Cambiar micrófono':'Change microphone';m.onclick=()=>tell({mic:1});x.after(m)}
+// every builder and model, to search or scroll
+const es=()=>document.documentElement.lang==='es';
+function pick(j){document.getElementById('walkp')?.remove();const d=document.createElement('dialog');d.id='walkp';d.setAttribute('aria-label',es()?'Buscar modelo':'Find the model');
+ d.style.cssText='position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;background:#fff;color:#12262b;z-index:99999;overscroll-behavior:contain';
+ const top=document.createElement('div');top.style.cssText='position:sticky;top:0;background:#0f3d46;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 12px;display:flex;gap:10px;z-index:1';
+ const q=document.createElement('input');q.type='search';q.placeholder=es()?'Modelo, constructor o vecindario':'Model, builder or neighborhood';q.autocomplete='off';q.autocapitalize='off';q.spellcheck=false;q.style.cssText='flex:1;min-width:0;min-height:48px;font-size:17px;border-radius:12px;border:0;padding:0 14px;background:#fff;color:#12262b';
+ const x=document.createElement('button');x.type='button';x.textContent=es()?'Cerrar':'Close';x.style.cssText='min-height:48px;padding:0 14px;border:0;border-radius:12px;background:rgba(255,255,255,.18);color:#fff;font-size:16px;font-weight:600';x.onclick=()=>{d.close();d.remove()};top.append(q,x);
+ const list=document.createElement('div');list.style.cssText='padding:0 14px calc(env(safe-area-inset-bottom,0px) + 40px)';d.append(top,list);
+ const all=[...models()].sort((a,b)=>a.h.localeCompare(b.h)||a.n.localeCompare(b.n));
+ const draw=()=>{const w=flat(q.value).split(' ').filter(Boolean);list.textContent='';let h='',n=0;let A=all.filter(m=>{const t=flat(m.n+' '+m.b+' '+m.h);return w.every(y=>t.includes(y))});
+  // a name that is nearly right still finds its model
+  if(!A.length&&w.length)A=findHome(q.value,'',{});
+  for(const m of A){if(m.h!==h){h=m.h;const t=document.createElement('h3');t.textContent=h;t.style.cssText='margin:20px 0 4px;font-size:15px;color:#a8432a';list.append(t)}
+   const b=document.createElement('button');b.type='button';b.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 2px;border:0;border-bottom:1px solid #dfe7e6;background:none;text-align:left;color:inherit;font-size:17px';
+   const l=document.createElement('span'),i=document.createElement('span');l.innerHTML='<b></b><br><small style="opacity:.7"></small>';l.querySelector('b').textContent=m.n;l.querySelector('small').textContent=m.b;i.style.cssText='font-size:14px;text-align:right;white-space:nowrap';i.textContent=[m.s?Number(m.s).toLocaleString('en-US')+' sq ft':'',[m.bd?m.bd+' bd':'',m.ba?m.ba+' ba':''].filter(Boolean).join(', ')].filter(Boolean).join(' \u00b7 ')||(es()?'Sin medidas':'Size not listed');b.append(l,i);
+   b.onclick=async()=>{const k=job(j.id);if(!k)return;setHome(k,m);mark2(k);d.close();d.remove();try{await save(k)}catch{}};list.append(b);n++}
+  if(!n){const e=document.createElement('p');e.textContent=es()?'No hay un modelo con ese nombre.':'No model with that name.';e.style.cssText='padding:24px 0';list.append(e)}};
+ q.oninput=()=>{draw();d.scrollTop=0};draw();document.body.append(d);d.showModal();q.blur()}
+const mark2=j=>{const a=JA();if(a.S.cur===j.id&&a.S.tab==='est')a.go('est',1)};
 // the waste line, always in sight under the measurements
 function extra(){const a=JA(),j=a?.S?.tab==='est'&&a.J[a.S.cur];if(!j)return;
  // that button rewrites an organized visit word by word, so it is only there for typed notes
  const f=document.querySelector('[data-a="fill"]');if(f)f.style.display=/^VISIT /m.test(j.walk||'')?'none':'';
+ const mi=document.getElementById('f-model');if(mi&&!document.getElementById('walkf')){const b=document.createElement('button');b.type='button';b.id='walkf';b.textContent=es()?'Buscar en la lista de modelos':'Search all models';b.style.cssText='display:block;width:100%;min-height:48px;margin:8px 0 12px;border-radius:12px;border:1.5px solid currentColor;background:none;color:inherit;font-size:16px;font-weight:600';b.onclick=e=>{e.preventDefault();pick(JA().J[JA().S.cur])};(mi.closest('label')||mi).after(b)}
  const line=(id,at,t)=>{let e=document.getElementById(id);if(!t||!at){e&&e.remove();return}if(!e||e.nextElementSibling!==at){e&&e.remove();e=document.createElement('p');e.id=id;e.style.cssText='margin:8px 0 12px;padding:10px 12px;border-radius:10px;background:rgba(240,180,60,.18);font-weight:600';at.before(e)}if(e.textContent!==t)e.textContent=t};
  for(const s of['floor','bs','trim'])line('walkw-'+s,document.querySelector('[data-addm="'+s+'"]'),waste(j,s)?.text);
  (j.acc||[]).forEach((x,i)=>{const n=ftOf(x.w)*ftOf(x.h),h=document.getElementById('f-acc.'+i+'.note')||document.getElementById('f-acc.'+i+'.color');line('walkw-acc'+i,h?.closest('label')||h,n>0?Math.round(n*10)/10+' sq ft + 10% waste = '+Math.ceil(n*1.1-.001)+' sq ft to buy':'')})}
