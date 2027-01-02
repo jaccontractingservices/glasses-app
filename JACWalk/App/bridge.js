@@ -86,9 +86,9 @@ function findHome(said,talk,j){const M=models(),low=flat(talk),WORDS=/\b(lennar|
  if(hit.length>1){const near=low+' '+q+' '+flat(j.hood)+' '+flat(j.addr),f=hit.filter(m=>near.includes(flat(m.h))||flat(m.b).split(' ').some(w=>w.length>3&&near.includes(w)));if(f.length)hit=f}
  return hit}
 function setHome(j,m){j.model=m.key;if(m.s)j.sqft=m.s;if(m.bd)j.beds=m.bd;if(m.ba)j.baths=m.ba;if(m.st)j.stories=m.st;try{const old=j.rooms||[],r=JA().roomsFor(j);if(r?.length){r.forEach(x=>{const o=old.find(y=>y.n===x.n);if(o){x.color=o.color||'';x.note=o.note||''}});j.rooms=r}}catch{}}
-// extra material: 10% for floors, trim and wood. Backsplash already rounded up to 2 ft gets 5%, a true height gets 8%
+// extra material: 5% for backsplash, 10% for everything else. The rates in Prices already charge for it
 const ftOf=v=>{const m=/^(\d+(?:\.\d+)?)\s*(?:ft)?(?:\s*(\d+(?:\.\d+)?)\s*in)?$/.exec(String(v||'').trim());return m?num(m[1])+num(m[2])/12:0};
-function waste(j,s){const a=(j.meas||[]).filter(x=>x.s===s);let n=0,pct=10,u='sq ft';if(s==='trim'){n=a.reduce((t,x)=>t+ftOf(x.l),0);u='ft'}else if(s==='floor')n=num(j.p?.fsf);else if(s==='bs'){n=num(j.p?.bssf);pct=a.length&&a.every(x=>ftOf(x.w)>=1.95)?5:8}else return null;if(!(n>0))return null;const r=Math.round(n*10)/10,all=Math.ceil(n*(1+pct/100)-.001);return{n:r,pct,all,u,text:r+' '+u+' + '+pct+'% waste = '+all+' '+u+' to buy'}}
+function waste(j,s){const a=(j.meas||[]).filter(x=>x.s===s);let n=0,pct=10,u='sq ft';if(s==='trim'){n=a.reduce((t,x)=>t+ftOf(x.l),0);u='ft'}else if(s==='floor')n=num(j.p?.fsf);else if(s==='bs'){n=num(j.p?.bssf);pct=5}else return null;if(!(n>0))return null;const r=Math.round(n*10)/10,all=Math.ceil(n*(1+pct/100)-.001);return{n:r,pct,all,u,text:r+' '+u+' + '+pct+'% waste = '+all+' '+u+' to buy'}}
 // what a job like this needs to be priced, and the words that show it already came up
 const NEED=[
  [j=>!/·/.test(j.model||''),/^$/,'What builder and model is the home?'],
