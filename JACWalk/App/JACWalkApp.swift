@@ -73,6 +73,26 @@ struct WalkBar: View {
     let estimate: Estimate
     @State private var details = false
     private var on: Bool { walk.logic.mode != .waiting }
+    private var status: String {
+        let n: Int = walk.photosWaiting
+        if n == 1 { return "Taking 1 picture. Hold still." }
+        if n > 1 { return "Taking \(n) pictures. Hold still." }
+        if !walk.problem.isEmpty { return walk.problem }
+        if let l = walk.lines.first { return l.text }
+        return glasses.ready ? "Glasses ready" : glasses.status
+    }
+    private var gear: String {
+        if !glasses.ready { return glasses.status }
+        return glasses.buttonReady ? "Glasses and button ready" : "Glasses ready, button not reported yet"
+    }
+    private var unsent: String {
+        let why: String = box.problem ?? "Sending…"
+        return "\(box.waiting.count) saved on this phone. \(why)"
+    }
+    private var heard: String {
+        let parts: [String] = [walk.logic.draft, walk.live]
+        return parts.filter { !$0.isEmpty }.joined(separator: ". ")
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -81,13 +101,12 @@ struct WalkBar: View {
                 Spacer()
                 Button { details.toggle() } label: { Image(systemName: details ? "chevron.up" : "chevron.down").frame(width: 44, height: 32) }.accessibilityLabel("Details")
             }
-            Text(walk.photosWaiting > 0 ? "Taking \(walk.photosWaiting) picture\(walk.photosWaiting == 1 ? "" : "s"). Hold still." : !walk.problem.isEmpty ? walk.problem : walk.lines.first?.text ?? (glasses.ready ? "Glasses ready" : glasses.status)).font(.subheadline).lineLimit(2)
+            Text(status).font(.subheadline).lineLimit(2)
             if details {
-                Text(glasses.ready ? (glasses.buttonReady ? "Glasses and button ready" : "Glasses ready, button not reported yet") : glasses.status).font(.caption)
+                Text(gear).font(.caption)
                 if !glasses.lastPress.isEmpty { Text(glasses.lastPress).font(.caption).lineLimit(2) }
-                if !box.waiting.isEmpty { Text("\(box.waiting.count) saved on this phone. \(box.problem ?? "Sending…")").font(.caption) }
-                let t = [walk.logic.draft, walk.live].filter { !$0.isEmpty }.joined(separator: ". ")
-                if !t.isEmpty { Text(t).font(.caption).lineLimit(5) }
+                if !box.waiting.isEmpty { Text(unsent).font(.caption) }
+                if !heard.isEmpty { Text(heard).font(.caption).lineLimit(5) }
             }
             HStack {
                 Button { walk.toggleNotes() } label: { Text(on ? "Pause" : "Listen").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
