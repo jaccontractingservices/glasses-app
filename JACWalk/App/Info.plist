@@ -60,18 +60,12 @@
 	<string>JAC App uses Bluetooth to connect to your glasses.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>JAC App uses Bluetooth to connect to your glasses.</string>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_http._tcp</string>
-	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>JAC App uses the camera for estimate photos.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>JAC App uses your local network to connect to your glasses.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>JAC App uses the microphone to hear the notes you call out.</string>
+	<string>JAC App listens during a walkthrough so it can write the estimate notes.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>JAC App uses your photos so you can add them to an estimate.</string>
+	<string>JAC App adds the pictures your glasses take during a walkthrough to that estimate.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>JAC App uses speech recognition to write down your notes.</string>
 	<key>UIBackgroundModes</key>

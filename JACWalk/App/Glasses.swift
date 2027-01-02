@@ -13,6 +13,10 @@ final class Glasses: ObservableObject {
     /// What the glasses reported, for testing the button.
     @Published private(set) var lastPress = ""
     var onButton: (() -> Void)?
+    /// Times and states only, so a picture that did not arrive can be explained later.
+    private(set) var log: [String] = []
+    func say(_ t: String) { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; log.append(f.string(from: Date()) + " " + String(t.prefix(90))); if log.count > 40 { log.remove(at: 8) } }
+    func clearLog() { log = [] }
 
     private var selector: AutoDeviceSelector?
     private var session: DeviceSession?
@@ -67,7 +71,7 @@ final class Glasses: ObservableObject {
 
     private func open(_ s: AutoDeviceSelector) async {
         // Meta: the microphone route has to be settled before a session starts
-        for _ in 0..<16 { if Listener.onGlasses, Date().timeIntervalSince(Listener.lastRoute) > 2 { break }; try? await Task.sleep(for: .milliseconds(500)) }
+        if Listener.useGlasses { for _ in 0..<16 { if Listener.onGlasses, Date().timeIntervalSince(Listener.lastRoute) > 2 { break }; try? await Task.sleep(for: .milliseconds(500)) } }
         guard session == nil, selector === s else { return }
         do {
             let n = try Wearables.shared.createSession(deviceSelector: s)
@@ -75,12 +79,12 @@ final class Glasses: ObservableObject {
             n.statePublisher.listen { [weak self] (st: DeviceSessionState) in Task { @MainActor in self?.changed(st, n) } }.store(in: sessionTokens)
             n.errorPublisher.listen { [weak self] (e: DeviceSessionError) in
                 Task { @MainActor in
-                    self?.status = e.localizedDescription
+                    self?.status = e.localizedDescription; self?.say("session error \(e)")
                     if e == .datAppOnTheGlassesUpdateRequired { try? await Wearables.shared.openDATGlassesAppUpdate() }
                 }
             }.store(in: sessionTokens)
             try n.start()
-        } catch { status = error.localizedDescription; session = nil; sessionTokens.clear(); again(s) }
+        } catch { status = error.localizedDescription; say("session failed \(error)"); session = nil; sessionTokens.clear(); again(s) }
     }
     private func again(_ s: AutoDeviceSelector) {
         tries += 1
@@ -89,9 +93,13 @@ final class Glasses: ObservableObject {
     }
     private func changed(_ st: DeviceSessionState, _ n: DeviceSession) {
         guard n === session else { return }
+        say("session \(st)")
         switch st {
         case .started: ready = true; tries = 0; status = "Glasses ready"; listen(n)
-        case .paused: status = "Glasses paused. Tap the side to resume."
+        case .paused:
+            status = "Glasses paused. Tap the side to resume."
+            // Meta: the button goes quiet after a pause unless it is asked for again
+            if inputs != nil { inputTask?.cancel(); inputTask = nil; inputs = nil; buttonReady = false; n.removeInputs() }
         case .stopped:
             ready = false; buttonReady = false; inputTask?.cancel(); inputTask = nil; inputs = nil; session = nil; sessionTokens.clear()
             status = "Reconnecting to the glasses…"
@@ -103,18 +111,18 @@ final class Glasses: ObservableObject {
         guard inputs == nil else { return }
         do {
             // all three are asked for because Meta's own sample saw the button go quiet when it was alone
-            guard let i = try n.addInputs(configuration: InputsConfiguration(sources: [.captouch, .captureButton, .actionButton], consumeBack: true)) else { lastPress = "These glasses do not share their button"; return }
+            guard let i = try n.addInputs(configuration: InputsConfiguration(sources: [.captouch, .captureButton, .actionButton], consumeBack: true)) else { lastPress = "These glasses do not share their button"; say("button not offered"); return }
             inputs = i
-            i.statePublisher.listen { [weak self] st in Task { @MainActor in self?.buttonReady = "\(st)".lowercased() == "active" } }.store(in: sessionTokens)
-            i.errorPublisher.listen { [weak self] e in Task { @MainActor in self?.lastPress = "Button: \(e)" } }.store(in: sessionTokens)
+            i.statePublisher.listen { [weak self] st in Task { @MainActor in self?.say("button \(st)"); self?.buttonReady = "\(st)".lowercased() == "active" } }.store(in: sessionTokens)
+            i.errorPublisher.listen { [weak self] e in Task { @MainActor in self?.say("button error \(e)"); self?.buttonReady = false; self?.lastPress = "Button: \(e)" } }.store(in: sessionTokens)
             inputTask = Task { [weak self] in
                 for await e in i.events {
                     guard let self else { return }
-                    self.lastPress = "\(e)"
+                    self.lastPress = "\(e)"; self.say("pressed \(e)")
                     if case .capture(let p, _, _) = e, p != .hold { self.onButton?() }
                 }
             }
-        } catch { lastPress = "Button: \(error)" }
+        } catch { lastPress = "Button: \(error)"; say("button failed \(error)") }
     }
 
     /// Camera on, one picture, camera off. While the camera is on a press pauses the glasses, so it is off the rest of the time.
@@ -134,14 +142,17 @@ final class Glasses: ObservableObject {
             stream.photoDataPublisher.listen { p in let d = p.data; Task { @MainActor in box.photo = d } }.store(in: tokens)
             stream.errorPublisher.listen { e in Task { @MainActor in box.error = "\(e)" } }.store(in: tokens)
             stream.start()
-            for _ in 0..<100 where box.frames < 8 && box.error == nil { try? await Task.sleep(for: .milliseconds(100)) }
-            guard box.frames > 0 else { status = "The camera did not start. Try again."; return nil }
+            let began = Date()
+            for _ in 0..<120 where box.frames < 4 && box.error == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            say("camera \(box.frames) frames in \(Int(Date().timeIntervalSince(began) * 10))/10s \(box.error ?? "")")
+            guard box.error == nil else { status = "The camera did not start."; return nil }
             if stream.capturePhoto(format: .jpeg) {
                 for _ in 0..<110 where box.photo == nil && box.error == nil { try? await Task.sleep(for: .milliseconds(100)) }
             }
+            say("photo \(box.photo?.count ?? 0) bytes \(box.error ?? "")")
             if let d = box.photo, let im = UIImage(data: d) { return Self.fit(im) }
             return box.last.flatMap(Self.fit)
-        } catch { status = "Camera: \(error.localizedDescription)"; return nil }
+        } catch { status = "Camera: \(error.localizedDescription)"; say("camera failed \(error)"); return nil }
     }
     @MainActor private final class Box { var frames = 0; var last: UIImage?; var photo: Data?; var error: String? }
     static func fit(_ im: UIImage) -> Data? {

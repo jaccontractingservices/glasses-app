@@ -1,8 +1,8 @@
 import AVFoundation
 import Speech
 
-/// Listens the whole walkthrough. The microphone never stops between notes; only the
-/// recognizer is swapped, and sound goes to the next one from the same instant.
+/// Listens the whole walkthrough. iOS 26 has a recognizer made for long conversations; older
+/// phones swap the short one, and sound goes to the next one from the same instant.
 @MainActor
 final class Listener: NSObject {
     /// Finished stretches of speech, in order.
@@ -13,7 +13,9 @@ final class Listener: NSObject {
     private final class Part {
         let request = SFSpeechAudioBufferRecognitionRequest()
         var task: SFSpeechRecognitionTask?
-        var text = "", closed = false, done = false
+        /// what the recognizer already let go of, and what it is still working on
+        var kept = "", now = "", closed = false, done = false
+        var text: String { [kept, now].filter { !$0.isEmpty }.joined(separator: " ") }
         let began = Date()
     }
     /// Shared with the audio thread.
@@ -21,6 +23,8 @@ final class Listener: NSObject {
         private let lock = NSLock()
         private var request: SFSpeechAudioBufferRecognitionRequest?
         private var recent: [AVAudioPCMBuffer] = []
+        private var long: ((AVAudioPCMBuffer) -> Void)?
+        func send(_ f: ((AVAudioPCMBuffer) -> Void)?) { lock.lock(); long = f; lock.unlock() }
         func swap(_ r: SFSpeechAudioBufferRecognitionRequest?, replay: Bool) {
             lock.lock(); defer { lock.unlock() }
             if replay, let r { recent.forEach { r.append($0) } } else { recent.removeAll() }
@@ -28,6 +32,7 @@ final class Listener: NSObject {
         }
         func append(_ b: AVAudioPCMBuffer) {
             lock.lock(); defer { lock.unlock() }
+            if let long { long(b); return }
             request?.append(b)
             recent.append(b)
             while recent.reduce(0, { $0 + Double($1.frameLength) / $1.format.sampleRate }) > 12 { recent.removeFirst() }
@@ -43,6 +48,16 @@ final class Listener: NSObject {
     private var pause: Task<Void, Never>?
     private var clock: Task<Void, Never>?
     private var failures = 0
+    private var ear: Any?
+    /// Three ways to listen. A small clip-on microphone plugged into the phone wins when it is there.
+    /// The glasses' own microphone blocks their camera for apps, so then the button is left to Meta AI
+    /// and the pictures come in from its album.
+    static var usePhone: Bool { get { UserDefaults.standard.bool(forKey: "phoneMic") } set { UserDefaults.standard.set(newValue, forKey: "phoneMic") } }
+    static var clipOn: AVAudioSessionPortDescription? { AVAudioSession.sharedInstance().availableInputs?.first { $0.portType == .usbAudio || $0.portType == .headsetMic } }
+    static var useGlasses: Bool { !usePhone && clipOn == nil }
+    /// For the short technical log. Never what was said.
+    private(set) var about = ""
+    static var input: String { AVAudioSession.sharedInstance().currentRoute.inputs.map { $0.portType.rawValue }.joined(separator: "+") }
     private(set) var lastSpeech = Date()
     static private(set) var lastRoute = Date()
 
@@ -53,11 +68,26 @@ final class Listener: NSObject {
     }
     static var onGlasses: Bool { AVAudioSession.sharedInstance().currentRoute.inputs.contains { $0.portType == .bluetoothHFP } }
 
-    func start() throws {
+    func start() async throws {
         guard !running else { return }
-        try mic()
+        about = "short recognizer"
+        if #available(iOS 26.0, *) {
+            do {
+                let e = try await LongEar.make()
+                e.onText = { [weak self] t, final in
+                    guard let self else { return }
+                    self.lastSpeech = Date()
+                    if final { self.onHeard?(t) } else { self.onPartial?(t) }
+                }
+                e.onEnd = { [weak self] why in self?.longEnded(why) }
+                try await e.start()
+                tap.send { e.feed($0) }
+                ear = e; about = "long recognizer"
+            } catch { ear = nil; about = "short recognizer, because \(error.localizedDescription)" }
+        }
+        do { try mic() } catch { tap.send(nil); if #available(iOS 26.0, *) { await (ear as? LongEar)?.finish() }; ear = nil; throw error }
         running = true
-        begin(replay: false)
+        if ear == nil { begin(replay: false) }
         let c = NotificationCenter.default
         c.addObserver(self, selector: #selector(route), name: .AVAudioEngineConfigurationChange, object: nil)
         c.addObserver(self, selector: #selector(route), name: AVAudioSession.interruptionNotification, object: nil)
@@ -68,27 +98,51 @@ final class Listener: NSObject {
                 guard let self, self.running else { return }
                 if !self.engine.isRunning { self.restart() }
                 // the recognizer stops by itself after about a minute, so swap it during quiet before that
+                guard self.ear == nil else { continue }
                 if let p = self.parts.last, !p.closed, p.text.isEmpty, Date().timeIntervalSince(p.began) > 40 { self.rotate() }
                 if let p = self.parts.last, !p.closed, Date().timeIntervalSince(p.began) > 50 { self.rotate() }
             }
         }
     }
-    func stop() {
+    /// The long recognizer could not go on: the short one takes over, so nothing stops.
+    private func longEnded(_ why: String) {
+        guard running, ear != nil else { return }
+        ear = nil; tap.send(nil); about += ", then short: \(why)"
+        begin(replay: false)
+    }
+    /// Waits for the last words before it lets go.
+    func stop() async {
+        guard running else { return }
+        engine.stop(); engine.inputNode.removeTap(onBus: 0)
+        if #available(iOS 26.0, *), let e = ear as? LongEar { await e.finish() } else if let p = parts.last, !p.closed {
+            p.closed = true; p.request.endAudio()
+            for _ in 0..<25 where !p.done { try? await Task.sleep(for: .milliseconds(100)) }
+            if !p.done { p.done = true; deliver() }
+        }
+        tap.send(nil); ear = nil
         running = false
         NotificationCenter.default.removeObserver(self)
         pause?.cancel(); clock?.cancel()
         parts.forEach { $0.task?.cancel() }; parts = []
         tap.swap(nil, replay: false)
-        engine.stop(); engine.inputNode.removeTap(onBus: 0)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func mic() throws {
         let s = AVAudioSession.sharedInstance()
-        if !(s.category == .playAndRecord && Self.onGlasses) {
-            try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
+        // the list of microphones is only complete once recording is allowed
+        if s.category != .playAndRecord { try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP]) }
+        if Self.useGlasses {
+            if !(s.category == .playAndRecord && Self.onGlasses) {
+                try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
+                try s.setActive(true)
+                if let g = s.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) { try? s.setPreferredInput(g) }
+            }
+        } else {
+            // no hands-free Bluetooth at all: that is what blocks the camera
+            try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
             try s.setActive(true)
-            if let g = s.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) { try? s.setPreferredInput(g) }
+            if let m = Self.clipOn ?? s.availableInputs?.first(where: { $0.portType == .builtInMic }) { try? s.setPreferredInput(m) }
         }
         engine.inputNode.removeTap(onBus: 0)
         engine.reset()
@@ -112,7 +166,7 @@ final class Listener: NSObject {
     private func restart() {
         // sound from before and after can have different formats, so never mix them in one recognizer
         tap.clear()
-        do { try mic(); rotate(); onProblem?("") } catch { onProblem?("The microphone stopped. Trying again.") }
+        do { try mic(); if ear == nil { rotate() }; onProblem?("") } catch { onProblem?("The microphone stopped. Trying again.") }
     }
 
     private func begin(replay: Bool) {
@@ -120,7 +174,7 @@ final class Listener: NSObject {
         let p = Part()
         p.request.shouldReportPartialResults = true
         p.request.addsPunctuation = true
-        p.request.contextualStrings = ["Note", "Notes on", "Notes off", "take a picture", "backsplash", "baseboards", "lanai", "shiplap", "limewash", "crown moulding", "Alabaster", "Cashmere", "Emerald", "LVP", "loft", "den"]
+        p.request.contextualStrings = Self.words
         if recognizer.supportsOnDeviceRecognition { p.request.requiresOnDeviceRecognition = true }
         parts.append(p)
         p.task = recognizer.recognitionTask(with: p.request) { [weak self] r, e in
@@ -129,6 +183,7 @@ final class Listener: NSObject {
         }
         tap.swap(p.request, replay: replay)
     }
+    nonisolated static let words = ["take a picture", "backsplash", "baseboards", "trim or doors", "closets", "no closets", "lanai", "shiplap", "limewash", "crown moulding", "Agreeable Gray", "Accessible Beige", "Alabaster", "Sea Salt", "Cashmere", "Emerald", "vinyl plank", "LVP", "square feet", "loft", "den", "Babcock Ranch"]
     private func retry() {
         Task { try? await Task.sleep(for: .seconds(1)); if running, parts.last?.closed ?? true { begin(replay: true) } }
     }
@@ -137,7 +192,8 @@ final class Listener: NSObject {
         guard !p.done else { return }
         if let text, !text.isEmpty {
             // some results come back shorter when the recognizer clears itself; keep what was already heard
-            if text.count + 12 < p.text.count, !p.text.lowercased().hasPrefix(String(text.lowercased().prefix(6))) { p.text += " " + text } else { p.text = text }
+            if text.count + 12 < p.now.count, !p.now.lowercased().hasPrefix(String(text.lowercased().prefix(6))) { p.kept = p.text }
+            p.now = text
             failures = 0
             if !p.closed {
                 lastSpeech = Date()
@@ -178,12 +234,89 @@ final class Listener: NSObject {
     }
 }
 
+/// iOS 26: made for long conversations with more than one person, all on the phone.
+@available(iOS 26.0, *)
+@MainActor
+final class LongEar {
+    var onText: ((String, Bool) -> Void)?
+    var onEnd: ((String) -> Void)?
+    private let transcriber: SpeechTranscriber, analyzer: SpeechAnalyzer
+    private let feeder: Feeder
+    private let input: AsyncStream<AnalyzerInput>
+    private var reading: Task<Void, Never>?
+    private var ending = false
+
+    /// Runs on the audio thread only.
+    private final class Feeder: @unchecked Sendable {
+        let format: AVAudioFormat, out: AsyncStream<AnalyzerInput>.Continuation
+        private var converter: AVAudioConverter?
+        init(_ f: AVAudioFormat, _ o: AsyncStream<AnalyzerInput>.Continuation) { format = f; out = o }
+        func feed(_ b: AVAudioPCMBuffer) {
+            if converter?.inputFormat != b.format { converter = AVAudioConverter(from: b.format, to: format); converter?.primeMethod = .none }
+            guard let converter, b.frameLength > 0 else { return }
+            let room = AVAudioFrameCount((Double(b.frameLength) * format.sampleRate / b.format.sampleRate).rounded(.up)) + 32
+            guard let o = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: room) else { return }
+            var used = false, e: NSError?
+            let s = converter.convert(to: o, error: &e) { _, st in
+                if used { st.pointee = .noDataNow; return nil }
+                used = true; st.pointee = .haveData; return b
+            }
+            if s != .error, o.frameLength > 0 { out.yield(AnalyzerInput(buffer: o)) }
+        }
+    }
+    struct Unready: LocalizedError { let errorDescription: String? }
+
+    static func make() async throws -> LongEar {
+        guard SpeechTranscriber.isAvailable, let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else { throw Unready(errorDescription: "not on this iPhone") }
+        let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
+        // Apple's language file, once, the first time
+        if let r = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await r.downloadAndInstall() }
+        guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else { throw Unready(errorDescription: "no audio format") }
+        return LongEar(t, f)
+    }
+    private init(_ t: SpeechTranscriber, _ f: AVAudioFormat) {
+        transcriber = t
+        analyzer = SpeechAnalyzer(modules: [t])
+        let (s, c) = AsyncStream<AnalyzerInput>.makeStream()
+        input = s
+        feeder = Feeder(f, c)
+    }
+    func start() async throws {
+        let c = AnalysisContext()
+        c.contextualStrings[.general] = Listener.words
+        try? await analyzer.setContext(c)
+        reading = Task { [weak self, transcriber] in
+            var why = "ended"
+            do {
+                for try await r in transcriber.results {
+                    let t = String(r.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !t.isEmpty { self?.onText?(t, r.isFinal) }
+                }
+            } catch { why = error.localizedDescription }
+            if let self, !self.ending { self.onEnd?(why) }
+        }
+        try await analyzer.start(inputSequence: input)
+    }
+    nonisolated func feed(_ b: AVAudioPCMBuffer) { feeder.feed(b) }
+    func finish() async {
+        ending = true
+        feeder.out.finish()
+        let a = analyzer, r = reading
+        // the last words, but never more than a few seconds
+        let done = Task { try? await a.finalizeAndFinishThroughEndOfInput(); await r?.value }
+        let late = Task { try? await Task.sleep(for: .seconds(8)); if !Task.isCancelled { await a.cancelAndFinishNow() } }
+        await done.value
+        late.cancel()
+    }
+}
+
 /// Short tones in the glasses.
 @MainActor
 enum Tone {
     private static var player: AVAudioPlayer?
     static func listening() { play([660, 990]) }
     static func saved() { play([1175, 1175]) }
+    static func hold() { play([990]) }
     static func photo() { play([880, 1175, 1480]) }
     static func problem() { play([330, 220]) }
     private static func play(_ f: [Double]) {

@@ -5,8 +5,7 @@ import Foundation
 final class Outbox: ObservableObject {
     struct Item: Codable, Identifiable {
         var id: String, estimate: String, kind: String, text: String, at: Double
-        /// true when nobody said "Note" right before it, so small talk may be in it
-        var more: Bool?, problem: String?
+        var log: String?, problem: String?
     }
     @Published private(set) var waiting: [Item] = []
     @Published var problem: String?
@@ -23,9 +22,10 @@ final class Outbox: ObservableObject {
     private func photo(_ id: String) -> URL { dir.appendingPathComponent(id + ".jpg") }
     private func save() { try? JSONEncoder().encode(waiting).write(to: list, options: .atomic) }
 
-    func note(_ text: String, more: Bool, estimate: String) { add(Item(id: UUID().uuidString, estimate: estimate, kind: "note", text: text, at: Date().timeIntervalSince1970 * 1000, more: more)) }
-    func photo(_ jpeg: Data, said: String, estimate: String) throws {
-        let i = Item(id: UUID().uuidString, estimate: estimate, kind: "photo", text: said, at: Date().timeIntervalSince1970 * 1000)
+    /// The whole conversation of one visit. It leaves the phone's storage as soon as the notes are written.
+    func visit(_ text: String, log: String, estimate: String) { add(Item(id: UUID().uuidString, estimate: estimate, kind: "visit", text: text, at: Date().timeIntervalSince1970 * 1000, log: log)) }
+    func photo(_ jpeg: Data, at: Date = Date(), estimate: String) throws {
+        let i = Item(id: UUID().uuidString, estimate: estimate, kind: "photo", text: "", at: at.timeIntervalSince1970 * 1000)
         try jpeg.write(to: photo(i.id), options: .atomic)
         add(i)
     }
@@ -37,11 +37,11 @@ final class Outbox: ObservableObject {
         defer { working = false }
         while let item = waiting.first(where: { $0.problem == nil }) {
             var args: [String: Any] = ["id": item.estimate, "n": item.id, "at": item.at]
-            if item.kind == "note" { args["text"] = item.text; args["more"] = item.more ?? true } else {
+            if item.kind != "photo" { args["text"] = item.text; args["log"] = item.log ?? "" } else {
                 guard let d = try? Data(contentsOf: photo(item.id)) else { remove(item); continue }
                 args["b"] = d.base64EncodedString()
             }
-            let o = await Page.shared.run(item.kind, args)
+            let o = await Page.shared.run(item.kind == "photo" ? "photo" : "visit", args)
             if o["ok"] != nil {
                 problem = nil; slow = 5
                 remove(item)

@@ -4,117 +4,107 @@ struct Estimate: Hashable { var id, client: String }
 
 @MainActor
 final class Walk: ObservableObject {
-    struct Line: Identifiable { let id = UUID(); let text: String; let photo: Bool }
     @Published var error = ""
+    /// What came out of the last visit, until she taps OK.
+    @Published var result = ""
     @Published private(set) var current: Estimate?
     @Published private(set) var logic = NoteLogic()
     @Published private(set) var live = ""
-    @Published private(set) var lines: [Line] = []
     @Published private(set) var problem = ""
+    @Published private(set) var busy = ""
     @Published private(set) var photosWaiting = 0
-    let box = Outbox(), glasses = Glasses()
+    @Published private(set) var pictures = 0
+    let box = Outbox(), glasses = Glasses(), roll = Roll()
     private let ear = Listener()
-    private var clock: Task<Void, Never>?
-    private var lastKept = Date(), draftBegan: Date?, toned = false, lastText = "", pieces = 0
+    private var began = Date(), lastPress = Date.distantPast
     private let store = UserDefaults.standard
+    /// The last thing heard, so she can see it is working.
+    var heardLast: String { live.isEmpty ? String(logic.draft.suffix(140)) : String(live.suffix(140)) }
 
     init() {
-        box.onSent = { [weak self] i, did, chat in
-            // nothing about the job in the last piece: stop listening, she is talking with the client
-            if chat { self?.justChat(i.id); return }
-            if i.kind == "note", did.isEmpty { self?.add("Notes saved", false); return }
-            self?.add(i.kind == "photo" ? "Picture saved" + (did.isEmpty ? "" : " under \(did)") : did.isEmpty ? "Note saved" : "Filled in: \(did)", i.kind == "photo")
+        box.onSent = { [weak self] i, did, none in
+            guard let self else { return }
+            if i.kind == "photo" { self.pictures += 1; return }
+            self.result = none ? "Nothing about the job was heard, so no notes were added." : did.isEmpty ? "Notes organized. See Walkthrough notes." : "Notes organized. Filled in: \(did)."
         }
-        ear.onPartial = { [weak self] t in self?.partial(t) }
+        ear.onPartial = { [weak self] t in self?.live = t }
         ear.onHeard = { [weak self] t in self?.heard(t) }
         ear.onProblem = { [weak self] t in self?.problem = t }
         glasses.onButton = { [weak self] in self?.picture() }
-        // a note that was not finished when the app closed
-        if let d = store.string(forKey: "draft"), !d.isEmpty, let e = store.string(forKey: "draftFor") { box.note(d, more: true, estimate: e); store.removeObject(forKey: "draft") }
+        roll.onPhoto = { [weak self] d, at, e in (try? self?.box.photo(d, at: at, estimate: e)) != nil }
+        // a visit that was not finished when the app closed
+        if let d = store.string(forKey: "draft"), !d.isEmpty, let e = store.string(forKey: "draftFor") { box.visit(d, log: "app closed during the visit", estimate: e); store.removeObject(forKey: "draft") }
+        if let e = store.string(forKey: "openFor") { let f = Date(timeIntervalSince1970: store.double(forKey: "openFrom")); roll.visited(e, from: f, to: min(Date(), f.addingTimeInterval(4 * 3600))); store.removeObject(forKey: "openFor") }
     }
-    private func add(_ t: String, _ p: Bool) { lines.insert(Line(text: t, photo: p), at: 0); if lines.count > 60 { lines.removeLast() } }
 
     func begin(_ e: Estimate) async {
-        guard current == nil else { return }
-        error = ""
+        guard current == nil, busy.isEmpty else { return }
+        error = ""; result = ""; problem = ""
+        busy = "Getting ready to listen…"
+        defer { busy = "" }
         guard await Listener.allowed() else { error = "Allow Microphone and Speech Recognition for JAC App in iPhone Settings."; return }
-        if glasses.registered { _ = await glasses.askCamera() }
-        do { try ear.start() } catch { self.error = error.localizedDescription; return }
-        current = e; lines = []; logic = NoteLogic(); live = ""; lastKept = Date()
-        // it listens the whole visit; JAC App sorts out what is about the job
+        let roll = await Roll.ask()
+        glasses.clearLog()
+        if Listener.useGlasses { glasses.say("glasses microphone, button left to Meta AI") } else if glasses.registered { let ok = await glasses.askCamera(); glasses.say("camera permission \(ok)") } else { glasses.say("glasses not registered") }
+        logic = NoteLogic(); live = ""; pictures = 0
+        // it listens the whole visit; the conversation is organized at the end
         logic.set(on: true)
+        do { try await ear.start() } catch { self.error = error.localizedDescription; return }
+        current = e; began = Date()
+        store.set(e.id, forKey: "openFor"); store.set(began.timeIntervalSince1970, forKey: "openFrom")
+        glasses.say("mic \(Listener.input), \(ear.about)")
+        if Listener.useGlasses, !roll { problem = "To add pictures: iPhone Settings > Apps > JAC App > Photos > Full Access." }
+        glasses.say("photos \(roll ? "allowed" : "not allowed")")
         Tone.listening()
-        UIApplication.shared.isIdleTimerDisabled = true
-        glasses.start()
-        clock = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(500))
-                guard let self else { return }
-                // quiet long enough, or talking a long time: send what there is and keep listening
-                let quiet = Date().timeIntervalSince(max(self.lastKept, self.ear.lastSpeech))
-                if self.logic.mode != .waiting, quiet > self.logic.quiet { self.flush() }
-                else if self.logic.mode != .waiting, let b = self.draftBegan, Date().timeIntervalSince(b) > (self.logic.mode == .on ? 60 : 25) { self.flush(piece: true) }
-            }
-        }
+        // with the glasses as the microphone their camera cannot run, so the button is left to Meta AI
+        if !Listener.useGlasses { glasses.start() }
     }
     func end() {
-        flush()
-        clock?.cancel(); ear.stop(); glasses.stop()
-        current = nil; photosWaiting = 0
-        UIApplication.shared.isIdleTimerDisabled = false
-        Task { await box.send() }
+        guard let e = current, busy.isEmpty else { return }
+        busy = "Finishing the last words…"
+        Task {
+            await ear.stop()
+            for _ in 0..<200 where photosWaiting > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            if !live.isEmpty { heard(live) }
+            glasses.say("mic at the end \(ear.about)")
+            glasses.stop()
+            let talk = logic.draft
+            box.visit(talk, log: glasses.log.joined(separator: " | "), estimate: e.id)
+            roll.visited(e.id, from: began.addingTimeInterval(-5), to: Date())
+            ["draft", "draftFor", "openFor"].forEach(store.removeObject)
+            logic = NoteLogic(); live = ""; photosWaiting = 0; current = nil; busy = ""
+            Tone.saved()
+        }
     }
 
-    private func partial(_ t: String) {
-        if logic.mode == .waiting {
-            // the words on screen only show once a note has started
-            guard NoteLogic.hasWake(t) else { live = ""; return }
-            if !toned { toned = true; Tone.listening() }
-        }
-        live = t
-    }
     private func heard(_ t: String) {
         live = ""
-        let was = logic.mode, r = logic.hear(t)
-        if r.started, !toned { Tone.listening() }
-        if r.started { pieces = 0 }
-        toned = false
-        if was != .waiting || r.started { lastKept = Date() }
-        keepDraft()
+        let r = logic.hear(t)
+        // saved on the phone as she talks, so a closed app loses nothing
+        store.set(logic.draft, forKey: "draft"); store.set(current?.id, forKey: "draftFor")
         if r.photo { picture() }
-        if r.finished { flush() }
-    }
-    private func keepDraft() {
-        if logic.draft.isEmpty { draftBegan = nil; store.removeObject(forKey: "draft") } else {
-            if draftBegan == nil { draftBegan = Date() }
-            store.set(logic.draft, forKey: "draft"); store.set(current?.id, forKey: "draftFor")
-        }
-    }
-    private func flush(piece: Bool = false) {
-        let more = logic.mode == .on || pieces > 0, t = piece ? logic.takePiece() : logic.take()
-        pieces = piece ? pieces + 1 : 0
-        if let e = current, !t.isEmpty { box.note(t, more: more, estimate: e.id); lastText = t; if !piece, !more { Tone.saved() } }
-        keepDraft()
-    }
-    private func justChat(_ id: String) {
-        guard logic.mode == .note, pieces > 0 else { return }
-        logic.close(); _ = logic.takePiece(); pieces = 0; live = ""; keepDraft()
     }
     func toggleNotes() {
-        if logic.mode == .on { flush(); logic.set(on: false); live = "" } else { logic.set(on: true); lastKept = Date(); Tone.listening() }
+        if logic.mode == .on { logic.set(on: false); live = "" } else { logic.set(on: true); Tone.listening() }
     }
+    func switchMic() { Listener.usePhone.toggle(); objectWillChange.send() }
+    var micName: String { Listener.clipOn != nil ? "clip-on microphone" : Listener.usePhone ? "iPhone" : "glasses" }
 
     /// Presses are counted, so a second one while the camera is busy still gets its picture.
     func picture() {
-        guard let e = current else { return }
+        guard let e = current, Date().timeIntervalSince(lastPress) > 1.2 else { return }
+        lastPress = Date()
+        if Listener.useGlasses { problem = "Press the button on the glasses for that picture."; Tone.problem(); return }
         photosWaiting += 1
+        Tone.hold()
         guard photosWaiting == 1 else { return }
         Task {
             while photosWaiting > 0, current?.id == e.id {
-                let said = logic.draft.isEmpty ? lastText : logic.draft
-                if let d = await glasses.takePhoto() {
-                    do { try box.photo(d, said: said, estimate: e.id); Tone.photo() } catch { problem = "Could not save the picture. Is the phone full?"; Tone.problem() }
-                } else { add("That picture did not come through. Take it again.", true); Tone.problem() }
+                var d = await glasses.takePhoto()
+                if d == nil, glasses.ready { try? await Task.sleep(for: .seconds(1)); d = await glasses.takePhoto() }
+                if let d {
+                    do { try box.photo(d, estimate: e.id); roll.took(Date()); problem = ""; Tone.photo() } catch { problem = "Could not save the picture. Is the phone full?"; Tone.problem() }
+                } else { problem = "That picture did not come through. Take it again."; Tone.problem() }
                 photosWaiting = max(0, photosWaiting - 1)
             }
         }

@@ -9,6 +9,7 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
     let web: WKWebView
     @Published var problem = ""
     var onStart: ((Estimate) -> Void)?
+    var onMic: (() -> Void)?
     var onReady: (() -> Void)?
 
     override init() {
@@ -36,12 +37,14 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
     func reload() { problem = ""; if let u = Self.link(Key.load()) { web.load(URLRequest(url: u)) } }
 
     func run(_ what: String, _ args: [String: Any]) async -> [String: Any] {
-        let js = what == "note" ? "return await window.JACGlasses.note(id, n, text, more)" : "return await window.JACGlasses.photo(id, n, b, at)"
+        let js = what == "visit" ? "return await window.JACGlasses.visit(id, n, text, at, log)" : "return await window.JACGlasses.photo(id, n, b, at)"
         do { return try await web.callAsyncJavaScript(js, arguments: args, in: nil, contentWorld: .page) as? [String: Any] ?? [:] } catch { return ["error": "JAC App is still opening. It will send by itself."] }
     }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == Self.host, let d = m.body as? [String: Any], let id = d["start"] as? String else { return }
+        guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == Self.host, let d = m.body as? [String: Any] else { return }
+        if d["mic"] != nil { onMic?(); return }
+        guard let id = d["start"] as? String else { return }
         onStart?(Estimate(id: id, client: d["client"] as? String ?? "Estimate"))
     }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { problem = ""; onReady?() }

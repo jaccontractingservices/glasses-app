@@ -26,10 +26,16 @@ struct Home: View {
     @State private var ready = Page.link(Key.load()) != nil
     @State private var link = ""
     @State private var asking: Estimate?
+    @State private var mics = false
+    @Environment(\.scenePhase) private var phase
     private let deep = Color(red: 0.059, green: 0.239, blue: 0.275)
 
     var body: some View {
         if ready { app } else { setup }
+    }
+    private var saving: String {
+        if box.waiting.contains(where: { $0.kind != "photo" }) { return box.problem ?? "Organizing your notes…" }
+        return "\(box.waiting.count) still saving to your estimate"
     }
     private var setup: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -46,16 +52,26 @@ struct Home: View {
             if let e = walk.current { WalkBar(walk: walk, glasses: glasses, box: box, estimate: e) }
             else if !walk.error.isEmpty || !page.problem.isEmpty {
                 HStack { Text(walk.error.isEmpty ? page.problem : walk.error).font(.subheadline); Spacer(); Button("OK") { walk.error = ""; if !page.problem.isEmpty { page.reload() } } }.padding(12).background(Color.orange.opacity(0.25))
+            } else if !walk.busy.isEmpty {
+                HStack { ProgressView().tint(.white); Text(walk.busy).font(.subheadline); Spacer() }.padding(12).foregroundStyle(.white)
+            } else if !walk.result.isEmpty {
+                HStack { Text(walk.result).font(.subheadline).lineLimit(4); Spacer(); Button("OK") { walk.result = "" } }.padding(12).background(Color.green.opacity(0.35)).foregroundStyle(.white)
             } else if !box.waiting.isEmpty {
-                HStack { Text("\(box.waiting.count) still saving to your estimate").font(.subheadline); Spacer(); Button("Try now") { box.retryAll() } }.padding(12)
+                HStack { Text(saving).font(.subheadline); Spacer(); Button("Try now") { box.retryAll() } }.padding(12).foregroundStyle(.white)
             }
             PageView().ignoresSafeArea(edges: .bottom)
         }
         .background(deep.ignoresSafeArea())
         .onAppear {
             page.onStart = { e in if glasses.registered { Task { await walk.begin(e) } } else { asking = e } }
+            page.onMic = { mics = true }
             page.onReady = { Task { await box.send() } }
             page.open()
+        }
+        .onChange(of: phase) { _, p in if p == .active { Task { await walk.roll.look(); await box.send() } } }
+        .confirmationDialog("Listen with", isPresented: $mics, titleVisibility: .visible) {
+            Button("Glasses (hears mostly you)") { Listener.usePhone = false }
+            Button("iPhone (hears everybody, keep it out of a bag)") { Listener.usePhone = true }
         }
         .alert("Connect your glasses first", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
             Button("Connect glasses") { glasses.connect() }
@@ -74,25 +90,20 @@ struct WalkBar: View {
     @State private var details = false
     private var on: Bool { walk.logic.mode != .waiting }
     private var status: String {
+        if !walk.busy.isEmpty { return walk.busy }
         let n: Int = walk.photosWaiting
         if n == 1 { return "Taking 1 picture. Hold still." }
         if n > 1 { return "Taking \(n) pictures. Hold still." }
         if !walk.problem.isEmpty { return walk.problem }
-        if let l = walk.lines.first { return l.text }
-        return glasses.ready ? "Glasses ready" : glasses.status
+        let h: String = walk.heardLast
+        return h.isEmpty ? "Just talk. The notes are written when you tap Finish." : "…" + h
     }
     private var gear: String {
+        if Listener.useGlasses { return "Press the glasses button for pictures. They are added when Meta AI brings them to your phone." }
         if !glasses.ready { return glasses.status }
         return glasses.buttonReady ? "Glasses and button ready" : "Glasses ready, button not reported yet"
     }
-    private var unsent: String {
-        let why: String = box.problem ?? "Sending…"
-        return "\(box.waiting.count) saved on this phone. \(why)"
-    }
-    private var heard: String {
-        let parts: [String] = [walk.logic.draft, walk.live]
-        return parts.filter { !$0.isEmpty }.joined(separator: ". ")
-    }
+    private var counts: String { "\(walk.pictures) picture\(walk.pictures == 1 ? "" : "s") saved" }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -104,14 +115,14 @@ struct WalkBar: View {
             Text(status).font(.subheadline).lineLimit(2)
             if details {
                 Text(gear).font(.caption)
+                if walk.pictures > 0 { Text(counts).font(.caption) }
                 if !glasses.lastPress.isEmpty { Text(glasses.lastPress).font(.caption).lineLimit(2) }
-                if !box.waiting.isEmpty { Text(unsent).font(.caption) }
-                if !heard.isEmpty { Text(heard).font(.caption).lineLimit(5) }
+                Text("Listening with the \(walk.micName)").font(.caption)
             }
             HStack {
                 Button { walk.toggleNotes() } label: { Text(on ? "Pause" : "Listen").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
                 Button { walk.picture() } label: { Text("Picture").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered).disabled(!glasses.ready)
-                Button { walk.end() } label: { Text("Finish").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent)
+                Button { walk.end() } label: { Text("Finish").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent).disabled(!walk.busy.isEmpty)
             }
         }.padding(12).foregroundStyle(.white).tint(.orange)
     }
