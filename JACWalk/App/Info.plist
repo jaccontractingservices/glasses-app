@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>JAC Walk</string>
+	<string>JAC App</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -27,7 +27,7 @@
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>jacwalk</string>
+				<string>jacapp</string>
 			</array>
 		</dict>
 	</array>
@@ -36,6 +36,9 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>fb-viewapp</string>
+		<string>sms</string>
+		<string>tel</string>
+		<string>mailto</string>
 	</array>
 	<key>MWDAT</key>
 	<dict>
@@ -45,7 +48,7 @@
 			<true/>
 		</dict>
 		<key>AppLinkURLScheme</key>
-		<string>jacwalk://</string>
+		<string>jacapp://</string>
 		<key>ClientToken</key>
 		<string></string>
 		<key>MetaAppID</key>
@@ -54,21 +57,23 @@
 		<string>$(DEVELOPMENT_TEAM)</string>
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>JAC Walk uses Bluetooth to connect to your glasses.</string>
+	<string>JAC App uses Bluetooth to connect to your glasses.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>JAC Walk uses Bluetooth to connect to your glasses.</string>
+	<string>JAC App uses Bluetooth to connect to your glasses.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>JAC Walk uses the camera for estimate photos.</string>
+	<string>JAC App uses the camera for estimate photos.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>JAC Walk uses your local network to connect to your glasses.</string>
+	<string>JAC App uses your local network to connect to your glasses.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>JAC Walk uses the microphone to hear the notes you call out.</string>
+	<string>JAC App uses the microphone to hear the notes you call out.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>JAC App uses your photos so you can add them to an estimate.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>JAC Walk uses speech recognition to write down your notes.</string>
+	<string>JAC App uses speech recognition to write down your notes.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

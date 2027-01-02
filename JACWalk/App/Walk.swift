@@ -1,11 +1,10 @@
 import SwiftUI
 
-struct Estimate: Codable, Identifiable, Hashable { var id, client, addr: String; var practice: Bool; var services: [String]; var photos: Int }
+struct Estimate: Hashable { var id, client: String }
 
 @MainActor
 final class Walk: ObservableObject {
     struct Line: Identifiable { let id = UUID(); let text: String; let photo: Bool }
-    @Published var estimates: [Estimate] = []
     @Published var error = ""
     @Published private(set) var current: Estimate?
     @Published private(set) var logic = NoteLogic()
@@ -32,22 +31,13 @@ final class Walk: ObservableObject {
         glasses.onButton = { [weak self] in self?.picture() }
         // a note that was not finished when the app closed
         if let d = store.string(forKey: "draft"), !d.isEmpty, let e = store.string(forKey: "draftFor") { box.note(d, more: true, estimate: e); store.removeObject(forKey: "draft") }
-        Task { await box.send() }
     }
     private func add(_ t: String, _ p: Bool) { lines.insert(Line(text: t, photo: p), at: 0); if lines.count > 60 { lines.removeLast() } }
 
-    func load() async {
-        do {
-            let (d, r) = try await URLSession.shared.data(for: Outbox.request("/api/estimates"))
-            let c = (r as? HTTPURLResponse)?.statusCode ?? 0
-            guard c == 200 else { error = c == 401 ? "The private code is not right. Paste it again." : "JAC App did not answer (\(c))."; return }
-            estimates = try JSONDecoder().decode([String: [Estimate]].self, from: d)["l"] ?? []
-            error = ""
-        } catch { self.error = "No connection to JAC App." }
-    }
-
     func begin(_ e: Estimate) async {
-        guard await Listener.allowed() else { error = "Allow Microphone and Speech Recognition for JAC Walk in iPhone Settings."; return }
+        guard current == nil else { return }
+        error = ""
+        guard await Listener.allowed() else { error = "Allow Microphone and Speech Recognition for JAC App in iPhone Settings."; return }
         if glasses.registered { _ = await glasses.askCamera() }
         do { try ear.start() } catch { self.error = error.localizedDescription; return }
         current = e; lines = []; logic = NoteLogic(); live = ""; lastKept = Date()
@@ -72,7 +62,7 @@ final class Walk: ObservableObject {
         clock?.cancel(); ear.stop(); glasses.stop()
         current = nil; photosWaiting = 0
         UIApplication.shared.isIdleTimerDisabled = false
-        Task { await box.send(); await load() }
+        Task { await box.send() }
     }
 
     private func partial(_ t: String) {

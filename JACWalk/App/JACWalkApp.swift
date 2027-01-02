@@ -10,13 +10,9 @@ struct JACWalkApp: App {
     }
     var body: some Scene {
         WindowGroup {
-            Home(walk: walk, glasses: walk.glasses, box: walk.box).tint(.teal)
+            Home(walk: walk, glasses: walk.glasses, box: walk.box, page: .shared).tint(.teal)
                 .onOpenURL { u in
-                    let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems ?? []
-                    if q.contains(where: { $0.name == "metaWearablesAction" }) { Task { _ = try? await Wearables.shared.handleUrl(u) } }
-                    else if u.host == "start", let id = q.first(where: { $0.name == "id" })?.value {
-                        Task { await walk.load(); if walk.current == nil, let e = walk.estimates.first(where: { $0.id == id }) { await walk.begin(e) } }
-                    }
+                    if URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "metaWearablesAction" }) == true { Task { _ = try? await Wearables.shared.handleUrl(u) } }
                 }
         }
     }
@@ -26,72 +22,78 @@ struct Home: View {
     @ObservedObject var walk: Walk
     @ObservedObject var glasses: Glasses
     @ObservedObject var box: Outbox
-    @State private var hasKey = !Key.load().isEmpty
-    @State private var code = ""
+    @ObservedObject var page: Page
+    @State private var ready = Page.link(Key.load()) != nil
+    @State private var link = ""
+    @State private var asking: Estimate?
+    private let deep = Color(red: 0.059, green: 0.239, blue: 0.275)
+
     var body: some View {
-        NavigationStack {
-            if let e = walk.current { WalkView(walk: walk, glasses: glasses, box: box, estimate: e) } else { list }
-        }
+        if ready { app } else { setup }
     }
-    private var list: some View {
-        List {
-            if !hasKey {
-                Section("Private code") {
-                    SecureField("Paste your code", text: $code)
-                    Button("Save") { let c = code.trimmingCharacters(in: .whitespacesAndNewlines); if c.count >= 32, Key.save(c) { hasKey = true; code = ""; Task { await walk.load() } } else { walk.error = "That code is too short or could not be saved." } }
-                }
+    private var setup: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("JAC App").font(.largeTitle.bold())
+            Text("Paste your private JAC App link. You only do this once.")
+            SecureField("https://app.jac-contracting…", text: $link).textFieldStyle(.roundedBorder)
+            Button { if let u = Page.link(link), Key.save(u.absoluteString) { link = ""; ready = true } else { walk.error = "That is not your JAC App link. It has /p/ in it." } } label: { Text("Open JAC App").frame(maxWidth: .infinity, minHeight: 44) }.buttonStyle(.borderedProminent)
+            if !walk.error.isEmpty { Text(walk.error).foregroundStyle(.red) }
+            Spacer()
+        }.padding(24)
+    }
+    private var app: some View {
+        VStack(spacing: 0) {
+            if let e = walk.current { WalkBar(walk: walk, glasses: glasses, box: box, estimate: e) }
+            else if !walk.error.isEmpty || !page.problem.isEmpty {
+                HStack { Text(walk.error.isEmpty ? page.problem : walk.error).font(.subheadline); Spacer(); Button("OK") { walk.error = ""; if !page.problem.isEmpty { page.reload() } } }.padding(12).background(Color.orange.opacity(0.25))
+            } else if !box.waiting.isEmpty {
+                HStack { Text("\(box.waiting.count) still saving to your estimate").font(.subheadline); Spacer(); Button("Try now") { box.retryAll() } }.padding(12)
             }
-            if !glasses.registered {
-                Section { Button("Connect my glasses") { glasses.connect() } } footer: { Text("This opens Meta AI once so you can allow JAC Walk.") }
-            }
-            if !walk.error.isEmpty { Section { Text(walk.error).foregroundStyle(.red) } }
-            if !box.waiting.isEmpty {
-                Section { Text("\(box.waiting.count) waiting to send"); Button("Send now") { box.retryAll() } } footer: { Text(box.waiting.compactMap(\.problem).first ?? box.problem ?? "") }
-            }
-            Section("Which estimate are you walking?") {
-                ForEach(walk.estimates) { e in
-                    Button { Task { await walk.begin(e) } } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(e.client).font(.headline)
-                            Text([e.practice ? "Practice" : "", e.addr].filter { !$0.isEmpty }.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
-                        }.padding(.vertical, 6)
-                    }.foregroundStyle(.primary)
-                }
-                if walk.estimates.isEmpty { Text("Open estimates from JAC App show up here. Pull down to refresh.").foregroundStyle(.secondary) }
-            }
-            if hasKey { Section { Button("Change the private code", role: .destructive) { hasKey = false } } }
+            PageView().ignoresSafeArea(edges: .bottom)
         }
-        .navigationTitle("JAC Walk")
-        .refreshable { await walk.load() }
-        .task { if hasKey { await walk.load() } }
+        .background(deep.ignoresSafeArea())
+        .onAppear {
+            page.onStart = { e in if glasses.registered { Task { await walk.begin(e) } } else { asking = e } }
+            page.onReady = { Task { await box.send() } }
+            page.open()
+        }
+        .alert("Connect your glasses first", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
+            Button("Connect glasses") { glasses.connect() }
+            Button("Start without glasses") { if let e = asking { Task { await walk.begin(e) } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("This opens Meta AI once so you can allow JAC App. Then tap Start walkthrough again.") }
     }
 }
 
-struct WalkView: View {
+/// Sits above the estimate during a walkthrough, so she can watch it fill in.
+struct WalkBar: View {
     @ObservedObject var walk: Walk
     @ObservedObject var glasses: Glasses
     @ObservedObject var box: Outbox
     let estimate: Estimate
-    private var state: String { switch walk.logic.mode { case .waiting: "Paused. Tap Listen or say “Notes on”"; case .note: "Listening to your note"; case .on: "Listening" } }
+    @State private var details = false
+    private var on: Bool { walk.logic.mode != .waiting }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(estimate.client).font(.title.bold())
-            VStack(alignment: .leading, spacing: 8) {
-                Label(state, systemImage: walk.logic.mode == .waiting ? "mic" : "mic.fill").font(.title3.bold()).foregroundStyle(walk.logic.mode == .waiting ? Color.primary : Color.orange)
-                let t = [walk.logic.draft, walk.live].filter { !$0.isEmpty }.joined(separator: ". ")
-                if !t.isEmpty { Text(t).lineLimit(6) }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
-            Label(glasses.ready ? (glasses.buttonReady ? "Glasses and button ready" : "Glasses ready") : glasses.status, systemImage: "eyeglasses").font(.subheadline)
-            if !glasses.lastPress.isEmpty { Text(glasses.lastPress).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-            if walk.photosWaiting > 0 { Label("Taking \(walk.photosWaiting) picture\(walk.photosWaiting == 1 ? "" : "s"). Hold still.", systemImage: "camera") }
-            if !box.waiting.isEmpty { Label("\(box.waiting.count) saved on this phone, sending", systemImage: "arrow.up.circle").font(.subheadline) }
-            if !walk.problem.isEmpty || box.problem != nil { Text(walk.problem.isEmpty ? box.problem ?? "" : walk.problem).foregroundStyle(.red).font(.subheadline) }
-            List(walk.lines) { l in Label(l.text, systemImage: l.photo ? "photo" : "text.bubble") }.listStyle(.plain)
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button { walk.toggleNotes() } label: { Text(walk.logic.mode == .on ? "Pause" : "Listen").frame(maxWidth: .infinity, minHeight: 40) }.buttonStyle(.bordered)
-                Button { walk.picture() } label: { Text("Picture").frame(maxWidth: .infinity, minHeight: 40) }.buttonStyle(.bordered).disabled(!glasses.ready)
+                Label(on ? "Listening" : "Paused", systemImage: on ? "mic.fill" : "mic.slash").font(.headline)
+                Text(estimate.client).lineLimit(1).opacity(0.8)
+                Spacer()
+                Button { details.toggle() } label: { Image(systemName: details ? "chevron.up" : "chevron.down").frame(width: 44, height: 32) }.accessibilityLabel("Details")
             }
-            Button { walk.end() } label: { Text("Finish walkthrough").frame(maxWidth: .infinity, minHeight: 44) }.buttonStyle(.borderedProminent)
-        }.padding()
+            Text(walk.photosWaiting > 0 ? "Taking \(walk.photosWaiting) picture\(walk.photosWaiting == 1 ? "" : "s"). Hold still." : !walk.problem.isEmpty ? walk.problem : walk.lines.first?.text ?? (glasses.ready ? "Glasses ready" : glasses.status)).font(.subheadline).lineLimit(2)
+            if details {
+                Text(glasses.ready ? (glasses.buttonReady ? "Glasses and button ready" : "Glasses ready, button not reported yet") : glasses.status).font(.caption)
+                if !glasses.lastPress.isEmpty { Text(glasses.lastPress).font(.caption).lineLimit(2) }
+                if !box.waiting.isEmpty { Text("\(box.waiting.count) saved on this phone. \(box.problem ?? "Sending…")").font(.caption) }
+                let t = [walk.logic.draft, walk.live].filter { !$0.isEmpty }.joined(separator: ". ")
+                if !t.isEmpty { Text(t).font(.caption).lineLimit(5) }
+            }
+            HStack {
+                Button { walk.toggleNotes() } label: { Text(on ? "Pause" : "Listen").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
+                Button { walk.picture() } label: { Text("Picture").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered).disabled(!glasses.ready)
+                Button { walk.end() } label: { Text("Finish").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent)
+            }
+        }.padding(12).foregroundStyle(.white).tint(.orange)
     }
 }
