@@ -21,6 +21,10 @@ struct NoteLogic {
     /// For the early tone, while she is still talking.
     static func hasWake(_ text: String) -> Bool { find(wake, in: text) != nil }
 
+    /// "Okay, I think I have everything I need", and the other ways to say it.
+    private static let done = #"\b((i|we)( think| believe| guess)?( that)?( i| we)?('ve| have)?( pretty much| just about)?( got| have)? (everything|all|all the (info|information|details|measurements))( that)? (i|we)('ll| will)? need|(that's|that is|that should be|that'll be|that will be) (everything|all)( that)? (i|we)('ll| will)? need|(i|we) think (that's|that is|that should be|we have|i have|i've got|we've got|i got|we got) (everything|it)\b(?! (in|for the|of) )|i think (i'm|we're|i am|we are) (all )?(set|good|done)( here)?|(that should be|that's|that is) everything)\b"#
+    static func saysDone(_ text: String) -> Bool { find(done, in: text.replacingOccurrences(of: "\u{2019}", with: "'")) != nil }
+
     /// One stretch of speech, in the order it was said.
     mutating func hear(_ text: String) -> Result {
         var out = Result(), rest = text.trimmingCharacters(in: .whitespacesAndNewlines)

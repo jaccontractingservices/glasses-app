@@ -114,7 +114,6 @@ final class Walk: ObservableObject {
         }
     }
 
-    private static let wrap = #"\b(wrap(ping)? (this |it |things )?up|did i (miss|forget) anything|(am i|are we) (missing|forgetting) anything)\b"#
     private func heard(_ said: String) {
         live = ""
         // its own voice is not part of the visit
@@ -123,7 +122,7 @@ final class Walk: ObservableObject {
         // saved on the phone as she talks, so a closed app loses nothing
         store.set(logic.draft, forKey: "draft"); store.set(current?.id, forKey: "draftFor")
         if r.photo { picture() }
-        if NoteLogic.find(Self.wrap, in: t) != nil, Date().timeIntervalSince(lastCheck) > 90 { check() }
+        if NoteLogic.saysDone(t), Date().timeIntervalSince(lastCheck) > 90 { check() }
     }
     func toggleNotes() {
         if logic.mode == .on { logic.set(on: false); live = "" } else { logic.set(on: true); Tone.listening() }
