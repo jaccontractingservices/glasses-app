@@ -59,22 +59,22 @@ final class Roll: NSObject, PHPhotoLibraryChangeObserver {
             }
         } while again
     }
-    /// A second copy of every picture, in the phone's own Photos.
-    static func keep(_ jpeg: Data) async -> Bool {
-        guard allowed else { return false }
-        let name = "JAC Estimates"
+    /// A second copy of every picture, next to her other glasses pictures in the Meta AI album.
+    func keep(_ jpeg: Data) async -> Bool {
+        guard Self.allowed else { return false }
+        let album = Self.album()
+        var id = ""
         do {
             try await PHPhotoLibrary.shared().performChanges {
                 let add = PHAssetCreationRequest.forAsset()
                 add.addResource(with: .photo, data: jpeg, options: nil)
                 guard let made = add.placeholderForCreatedAsset else { return }
-                var album: PHAssetCollection?
-                PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil).enumerateObjects { c, _, stop in
-                    if c.localizedTitle == name { album = c; stop.pointee = true }
-                }
-                let to = album.flatMap { PHAssetCollectionChangeRequest(for: $0) } ?? PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: name)
+                id = made.localIdentifier
+                let to = album.flatMap { PHAssetCollectionChangeRequest(for: $0) } ?? PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "Meta AI")
                 to.addAssets([made] as NSArray)
             }
+            // already in the estimate, so it is never brought in a second time
+            used.append(id); save()
             return true
         } catch { return false }
     }

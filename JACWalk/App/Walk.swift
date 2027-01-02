@@ -30,7 +30,7 @@ final class Walk: ObservableObject {
             guard let self else { return }
             if i.kind == "photo" {
                 // only now is it really in the estimate
-                if self.current?.id == i.estimate { self.pictures += 1; self.problem = ""; self.voice.say("Picture saved.") }
+                if self.current?.id == i.estimate { self.pictures += 1; self.problem = ""; self.voice.say("Picture uploaded.") }
                 return
             }
             var out: String = "Notes organized. See Walkthrough notes."
@@ -92,19 +92,11 @@ final class Walk: ObservableObject {
             busy = ""; lastCheck = Date()
             guard current?.id == e.id else { return }
             checked = true
-            let left = box.waiting.filter { $0.kind == "photo" && $0.estimate == e.id }.count
-            var count: String
-            if pictures == 0 { count = "No pictures are saved in this estimate. " }
-            else if pictures == 1 { count = "1 picture is saved in this estimate. " }
-            else { count = "\(pictures) pictures are saved in this estimate. " }
-            if left == 1 { count += "1 more is on your phone, waiting for signal. " }
-            if left > 1 { count += "\(left) more are on your phone, waiting for signal. " }
-            count += "If you took more, take them again now. "
-            guard let q = o["q"] as? [String] else { voice.say(count + "I could not check for missing questions. Tap Finish when you are done."); return }
+            guard let q = o["q"] as? [String] else { voice.say("I could not check for missing questions. Tap Finish when you are done."); return }
             questions = q
-            if q.isEmpty { voice.say(count + "You have everything else. Tap Finish when you are done.") } else {
+            if q.isEmpty { voice.say("You have everything. Tap Finish when you are done.") } else {
                 let list: String = q.joined(separator: " ... ")
-                voice.say(count + "Before you go. " + list)
+                voice.say("Before you go. " + list)
             }
         }
     }
@@ -135,7 +127,7 @@ final class Walk: ObservableObject {
     private func heard(_ said: String) {
         live = ""
         // its own voice is not part of the visit
-        let t = said.replacingOccurrences(of: #"(?i)\b(listening[.,]? camera ready|picture saved|that picture did not save|take it again)\b[.,]?"#, with: "", options: .regularExpression)
+        let t = said.replacingOccurrences(of: #"(?i)\b(listening[.,]? camera ready|picture uploaded|picture failed to upload|take it again)\b[.,]?"#, with: "", options: .regularExpression)
         let r = logic.hear(t)
         // saved on the phone as she talks, so a closed app loses nothing
         store.set(logic.draft, forKey: "draft"); store.set(current?.id, forKey: "draftFor")
@@ -149,7 +141,7 @@ final class Walk: ObservableObject {
     func stuck() {
         guard current != nil, let i = box.waiting.first(where: { $0.kind == "photo" }), box.problem != nil, !told.contains(i.id) else { return }
         told.insert(i.id)
-        voice.say("No signal. That picture is safe on your phone and will upload later.")
+        voice.say("Picture not uploaded yet, no signal. It is safe on your phone and will upload by itself.")
     }
     func switchMic() { Listener.usePhone.toggle(); objectWillChange.send() }
     var micName: String { Listener.clipOn != nil ? "clip-on microphone" : Listener.usePhone ? "iPhone" : "glasses" }
@@ -171,8 +163,8 @@ final class Walk: ObservableObject {
                 var d = await glasses.takePhoto()
                 if d == nil, glasses.ready { try? await Task.sleep(for: .seconds(1)); d = await glasses.takePhoto() }
                 if let d {
-                    do { try box.photo(d, estimate: e.id); roll.took(Date()); problem = ""; Tone.photo(); let copy = await Roll.keep(d); glasses.say("copy in Photos \(copy)") } catch { problem = "Could not save the picture. Is the phone full?"; Tone.problem() }
-                } else { problem = "That picture did not save. Take it again."; Tone.problem(); voice.say("That picture did not save. Take it again.") }
+                    do { try box.photo(d, estimate: e.id); roll.took(Date()); problem = ""; Tone.photo(); let copy = await roll.keep(d); glasses.say("copy in Photos \(copy)") } catch { problem = "Could not save the picture. Is the phone full?"; Tone.problem() }
+                } else { problem = "Picture failed to upload. Take it again."; Tone.problem(); voice.say("Picture failed to upload. Take it again.") }
                 photosWaiting = max(0, photosWaiting - 1)
             }
             ear.takeBack()
