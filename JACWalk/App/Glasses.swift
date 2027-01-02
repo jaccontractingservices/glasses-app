@@ -99,7 +99,7 @@ final class Glasses: ObservableObject {
         case .paused:
             status = "Glasses paused. Tap the side to resume."
             // Meta: the button goes quiet after a pause unless it is asked for again
-            if inputs != nil { inputTask?.cancel(); inputTask = nil; inputs = nil; buttonReady = false; n.removeInputs() }
+            if inputs != nil { inputTask?.cancel(); inputTask = nil; inputs = nil; buttonReady = false; try? n.removeInputs() }
         case .stopped:
             ready = false; buttonReady = false; inputTask?.cancel(); inputTask = nil; inputs = nil; session = nil; sessionTokens.clear()
             status = "Reconnecting to the glasses…"
