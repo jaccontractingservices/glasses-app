@@ -1,0 +1,31 @@
+name: JACWalk
+options:
+  deploymentTarget:
+    iOS: "17.2"
+packages:
+  meta-wearables-dat-ios:
+    url: https://github.com/meta/meta-wearables-dat-ios
+    exactVersion: "1.1.1"
+targets:
+  JACWalk:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - {package: meta-wearables-dat-ios, product: MWDATCore}
+      - {package: meta-wearables-dat-ios, product: MWDATCamera}
+      - {package: meta-wearables-dat-ios, product: MWDATInputs}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jaccontracting.walk.a7k2m9
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+schemes:
+  JACWalk:
+    build:
+      targets: {JACWalk: all}
