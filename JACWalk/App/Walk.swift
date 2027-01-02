@@ -60,6 +60,10 @@ final class Walk: ObservableObject {
         logic = NoteLogic(); live = ""; pictures = 0; questions = []; checked = false; lastCheck = .distantPast; told = []
         // it listens the whole visit; the conversation is organized at the end
         logic.set(on: true)
+        // the camera connects before the glasses' microphone starts, because the microphone can get in its way
+        var camera = false
+        if glasses.registered { busy = "Connecting to your glasses…"; camera = await glasses.wait(12); glasses.look(); glasses.say("camera ready \(camera)") }
+        busy = "Getting ready to listen…"
         do { try await ear.start() } catch { self.error = error.localizedDescription; return }
         current = e; began = Date()
         // in a pocket the screen goes dark by itself but the app keeps working, so pictures go up right away
@@ -69,8 +73,10 @@ final class Walk: ObservableObject {
         glasses.say("mic \(Listener.input), \(ear.about)")
         if Listener.useGlasses, !roll { problem = "To add pictures: iPhone Settings > Apps > JAC App > Photos > Full Access." }
         glasses.say("photos \(roll ? "allowed" : "not allowed")")
-        Tone.listening()
-        glasses.start()
+        // said out loud, so she never walks a whole visit without knowing
+        voice.say(camera ? "Listening. Camera ready." : "Listening. But your glasses camera is not connected, so pictures will not save right away.")
+        if !camera { problem = "Glasses camera not connected. Check Developer Mode in the Meta AI app." }
+        Task { try? await Task.sleep(for: .seconds(8)); glasses.say("8 seconds later: camera ready \(glasses.ready)") }
     }
     /// Before she leaves: asks about what nobody talked about yet, and keeps listening to the answers.
     func check() {
@@ -117,7 +123,7 @@ final class Walk: ObservableObject {
     private func heard(_ said: String) {
         live = ""
         // its own voice is not part of the visit
-        let t = said.replacingOccurrences(of: #"(?i)\b(picture saved|that picture did not save|take it again)\b[.,]?"#, with: "", options: .regularExpression)
+        let t = said.replacingOccurrences(of: #"(?i)\b(listening[.,]? camera ready|picture saved|that picture did not save|take it again)\b[.,]?"#, with: "", options: .regularExpression)
         let r = logic.hear(t)
         // saved on the phone as she talks, so a closed app loses nothing
         store.set(logic.draft, forKey: "draft"); store.set(current?.id, forKey: "draftFor")
@@ -141,13 +147,14 @@ final class Walk: ObservableObject {
         guard let e = current, Date().timeIntervalSince(lastPress) > 1.2 else { return }
         lastPress = Date()
         // not connected as a camera: a press still makes a normal Meta AI picture, and that one is added later
-        guard glasses.ready else { problem = "Press the button on the glasses. That picture is added when Meta AI brings it to your phone."; Tone.problem(); glasses.say("picture asked, glasses not ready"); return }
         photosWaiting += 1
         Tone.hold()
         guard photosWaiting == 1 else { return }
         Task {
             await ear.lend()
             glasses.say("mic for the picture \(Listener.input)")
+            // with the microphone out of the way the camera gets one more chance to connect
+            if !glasses.ready { let ok = await glasses.wait(12); glasses.look(); glasses.say("camera for the picture \(ok)") }
             while photosWaiting > 0, current?.id == e.id {
                 var d = await glasses.takePhoto()
                 if d == nil, glasses.ready { try? await Task.sleep(for: .seconds(1)); d = await glasses.takePhoto() }

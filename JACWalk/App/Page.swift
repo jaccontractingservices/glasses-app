@@ -45,6 +45,7 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
         guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == Self.host, let d = m.body as? [String: Any] else { return }
         if d["mic"] != nil { onMic?(); return }
         guard let id = d["start"] as? String else { return }
+        if let w = d["words"] as? [String] { Listener.models = w }
         onStart?(Estimate(id: id, client: d["client"] as? String ?? "Estimate"))
     }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { problem = ""; onReady?() }

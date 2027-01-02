@@ -194,7 +194,7 @@ final class Listener: NSObject {
         let p = Part()
         p.request.shouldReportPartialResults = true
         p.request.addsPunctuation = true
-        p.request.contextualStrings = Self.words
+        p.request.contextualStrings = Array((Self.words + Self.models).prefix(100))
         if recognizer.supportsOnDeviceRecognition { p.request.requiresOnDeviceRecognition = true }
         parts.append(p)
         p.task = recognizer.recognitionTask(with: p.request) { [weak self] r, e in
@@ -203,6 +203,8 @@ final class Listener: NSObject {
         }
         tap.swap(p.request, replay: replay)
     }
+    /// Every builder model in Babcock Ranch, from JAC App, so their names are heard right.
+    static var models: [String] = []
     nonisolated static let words = ["take a picture", "backsplash", "baseboards", "trim or doors", "closets", "no closets", "lanai", "shiplap", "limewash", "crown moulding", "Agreeable Gray", "Accessible Beige", "Alabaster", "Sea Salt", "Cashmere", "Emerald", "vinyl plank", "LVP", "square feet", "loft", "den", "Babcock Ranch"]
     private func retry() {
         Task { try? await Task.sleep(for: .seconds(1)); if running, parts.last?.closed ?? true { begin(replay: true) } }
@@ -303,7 +305,7 @@ final class LongEar {
     }
     func start() async throws {
         let c = AnalysisContext()
-        c.contextualStrings[.general] = Listener.words
+        c.contextualStrings[.general] = Listener.words + Listener.models
         try? await analyzer.setContext(c)
         reading = Task { [weak self, transcriber] in
             var why = "ended"

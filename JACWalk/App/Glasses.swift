@@ -47,6 +47,17 @@ final class Glasses: ObservableObject {
         } catch { status = "Camera permission: \(error.localizedDescription)"; return false }
     }
 
+    /// What the phone knows about the glasses right now, for the log.
+    func look() {
+        let l = Wearables.shared.devices.compactMap { Wearables.shared.deviceForIdentifier($0) }
+        say(l.isEmpty ? "no glasses in Meta's list" : l.map { "\($0.deviceType()) link \($0.linkState) \($0.compatibility()) worn \($0.donState)" }.joined(separator: ", "))
+    }
+    /// Waits until the camera can be used.
+    func wait(_ seconds: Double) async -> Bool {
+        if selector == nil { start() }
+        for _ in 0..<Int(seconds * 10) where !ready { try? await Task.sleep(for: .milliseconds(100)) }
+        return ready
+    }
     func start() {
         guard registered, selector == nil else { return }
         status = "Looking for your glasses…"
@@ -56,6 +67,7 @@ final class Glasses: ObservableObject {
         tasks.append(Task { [weak self] in
             for await d in s.activeDeviceStream() {
                 guard let self else { return }
+                self.say(d == nil ? "no active glasses" : "glasses active")
                 if d == nil { self.status = "Put the glasses on"; continue }
                 if self.session == nil { await self.open(s) }
             }
@@ -70,8 +82,6 @@ final class Glasses: ObservableObject {
     }
 
     private func open(_ s: AutoDeviceSelector) async {
-        // Meta: the microphone route has to be settled before a session starts
-        if Listener.useGlasses { for _ in 0..<16 { if Listener.onGlasses, Date().timeIntervalSince(Listener.lastRoute) > 2 { break }; try? await Task.sleep(for: .milliseconds(500)) } }
         guard session == nil, selector === s else { return }
         do {
             let n = try Wearables.shared.createSession(deviceSelector: s)
