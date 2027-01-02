@@ -23,6 +23,7 @@ final class Walk: ObservableObject {
         box.onSent = { [weak self] i, did, chat in
             // nothing about the job in the last piece: stop listening, she is talking with the client
             if chat { self?.justChat(i.id); return }
+            if i.kind == "note", did.isEmpty { self?.add("Notes saved", false); return }
             self?.add(i.kind == "photo" ? "Picture saved" + (did.isEmpty ? "" : " under \(did)") : did.isEmpty ? "Note saved" : "Filled in: \(did)", i.kind == "photo")
         }
         ear.onPartial = { [weak self] t in self?.partial(t) }
@@ -49,7 +50,10 @@ final class Walk: ObservableObject {
         guard await Listener.allowed() else { error = "Allow Microphone and Speech Recognition for JAC Walk in iPhone Settings."; return }
         if glasses.registered { _ = await glasses.askCamera() }
         do { try ear.start() } catch { self.error = error.localizedDescription; return }
-        current = e; lines = []; logic = NoteLogic(); live = ""
+        current = e; lines = []; logic = NoteLogic(); live = ""; lastKept = Date()
+        // it listens the whole visit; JAC App sorts out what is about the job
+        logic.set(on: true)
+        Tone.listening()
         UIApplication.shared.isIdleTimerDisabled = true
         glasses.start()
         clock = Task { [weak self] in
@@ -59,7 +63,7 @@ final class Walk: ObservableObject {
                 // quiet long enough, or talking a long time: send what there is and keep listening
                 let quiet = Date().timeIntervalSince(max(self.lastKept, self.ear.lastSpeech))
                 if self.logic.mode != .waiting, quiet > self.logic.quiet { self.flush() }
-                else if self.logic.mode != .waiting, let b = self.draftBegan, Date().timeIntervalSince(b) > 25 { self.flush(piece: true) }
+                else if self.logic.mode != .waiting, let b = self.draftBegan, Date().timeIntervalSince(b) > (self.logic.mode == .on ? 60 : 25) { self.flush(piece: true) }
             }
         }
     }
@@ -99,7 +103,7 @@ final class Walk: ObservableObject {
     private func flush(piece: Bool = false) {
         let more = logic.mode == .on || pieces > 0, t = piece ? logic.takePiece() : logic.take()
         pieces = piece ? pieces + 1 : 0
-        if let e = current, !t.isEmpty { box.note(t, more: more, estimate: e.id); lastText = t; if !piece { Tone.saved() } }
+        if let e = current, !t.isEmpty { box.note(t, more: more, estimate: e.id); lastText = t; if !piece, !more { Tone.saved() } }
         keepDraft()
     }
     private func justChat(_ id: String) {
@@ -107,7 +111,7 @@ final class Walk: ObservableObject {
         logic.close(); _ = logic.takePiece(); pieces = 0; live = ""; keepDraft()
     }
     func toggleNotes() {
-        if logic.mode == .on { flush(); logic.set(on: false) } else { logic.set(on: true); lastKept = Date(); Tone.listening() }
+        if logic.mode == .on { flush(); logic.set(on: false); live = "" } else { logic.set(on: true); lastKept = Date(); Tone.listening() }
     }
 
     /// Presses are counted, so a second one while the camera is busy still gets its picture.

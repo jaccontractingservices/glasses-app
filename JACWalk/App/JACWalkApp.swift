@@ -72,7 +72,7 @@ struct WalkView: View {
     @ObservedObject var glasses: Glasses
     @ObservedObject var box: Outbox
     let estimate: Estimate
-    private var state: String { switch walk.logic.mode { case .waiting: "Say “Note” to start"; case .note: "Listening to your note"; case .on: "Notes are on" } }
+    private var state: String { switch walk.logic.mode { case .waiting: "Paused. Tap Listen or say “Notes on”"; case .note: "Listening to your note"; case .on: "Listening" } }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(estimate.client).font(.title.bold())
@@ -88,7 +88,7 @@ struct WalkView: View {
             if !walk.problem.isEmpty || box.problem != nil { Text(walk.problem.isEmpty ? box.problem ?? "" : walk.problem).foregroundStyle(.red).font(.subheadline) }
             List(walk.lines) { l in Label(l.text, systemImage: l.photo ? "photo" : "text.bubble") }.listStyle(.plain)
             HStack {
-                Button { walk.toggleNotes() } label: { Text(walk.logic.mode == .on ? "Notes off" : "Notes on").frame(maxWidth: .infinity, minHeight: 40) }.buttonStyle(.bordered)
+                Button { walk.toggleNotes() } label: { Text(walk.logic.mode == .on ? "Pause" : "Listen").frame(maxWidth: .infinity, minHeight: 40) }.buttonStyle(.bordered)
                 Button { walk.picture() } label: { Text("Picture").frame(maxWidth: .infinity, minHeight: 40) }.buttonStyle(.bordered).disabled(!glasses.ready)
             }
             Button { walk.end() } label: { Text("Finish walkthrough").frame(maxWidth: .infinity, minHeight: 44) }.buttonStyle(.borderedProminent)

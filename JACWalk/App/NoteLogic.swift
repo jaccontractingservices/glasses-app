@@ -62,7 +62,7 @@ struct NoteLogic {
     }
 
     /// Seconds of quiet before what was said is sent.
-    var quiet: TimeInterval { mode == .on ? 4 : 8 }
+    var quiet: TimeInterval { mode == .on ? 12 : 8 }
 
     /// A long stretch is sent in pieces without closing the note.
     mutating func takePiece() -> String { let d = draft; draft = ""; return d }

@@ -13,7 +13,7 @@ final class Outbox: ObservableObject {
     @Published var problem: String?
     /// What JAC App did with the last item.
     var onSent: ((Item, String, Bool) -> Void)?
-    private var working = false
+    private var working = false, slow = 5
     private let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("outbox")
 
     init() {
@@ -59,7 +59,7 @@ final class Outbox: ObservableObject {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
                 if code == 200 {
-                    problem = nil
+                    problem = nil; slow = 5
                     remove(item)
                     let did = (o["did"] as? [String])?.joined(separator: ", ") ?? (o["service"] as? String) ?? ""
                     onSent?(item, did, o["none"] != nil)
@@ -70,8 +70,9 @@ final class Outbox: ObservableObject {
                 // these never fix themselves: keep the item on the phone and move on to the next
                 if [404, 413, 415].contains(code), let i = waiting.firstIndex(where: { $0.id == item.id }) { waiting[i].problem = why; save(); continue }
                 if code == 401 { return }
+                slow = min(slow * 2, 120)
             } catch { problem = "No signal. It will send by itself." }
-            try? await Task.sleep(for: .seconds(6))
+            try? await Task.sleep(for: .seconds(slow))
         }
     }
     private func remove(_ i: Item) {
