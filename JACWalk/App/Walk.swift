@@ -29,13 +29,16 @@ final class Walk: ObservableObject {
         box.onSent = { [weak self] i, did, none in
             guard let self else { return }
             if i.kind == "photo" {
-                self.pictures += 1
                 // only now is it really in the estimate
-                if self.current?.id == i.estimate { self.problem = ""; self.voice.say("Picture saved.") }
+                if self.current?.id == i.estimate { self.pictures += 1; self.problem = ""; self.voice.say("Picture saved.") }
                 return
             }
-            self.result = none ? "Nothing about the job was heard, so no notes were added." : did.isEmpty ? "Notes organized. See Walkthrough notes." : "Notes organized. Filled in: \(did)."
-            if self.pictures > 0 { self.result += " \(self.pictures) picture\(self.pictures == 1 ? "" : "s") saved." }
+            var out: String = "Notes organized. See Walkthrough notes."
+            if none { out = "Nothing about the job was heard, so no notes were added." }
+            else if !did.isEmpty { out = "Notes organized. Filled in: " + did + "." }
+            if self.pictures == 1 { out += " 1 picture saved." }
+            if self.pictures > 1 { out += " \(self.pictures) pictures saved." }
+            self.result = out
         }
         box.onStuck = { [weak self] in self?.stuck() }
         ear.onPartial = { [weak self] t in self?.live = t }
@@ -89,10 +92,19 @@ final class Walk: ObservableObject {
             busy = ""; lastCheck = Date()
             guard current?.id == e.id else { return }
             checked = true
-            guard let q = o["q"] as? [String] else { voice.say("I could not check right now. Tap Finish when you are done."); return }
+            let left = box.waiting.filter { $0.kind == "photo" && $0.estimate == e.id }.count
+            var count: String
+            if pictures == 0 { count = "No pictures are saved in this estimate. " }
+            else if pictures == 1 { count = "1 picture is saved in this estimate. " }
+            else { count = "\(pictures) pictures are saved in this estimate. " }
+            if left == 1 { count += "1 more is on your phone, waiting for signal. " }
+            if left > 1 { count += "\(left) more are on your phone, waiting for signal. " }
+            count += "If you took more, take them again now. "
+            guard let q = o["q"] as? [String] else { voice.say(count + "I could not check for missing questions. Tap Finish when you are done."); return }
             questions = q
-            if q.isEmpty { voice.say("You have everything. Tap Finish when you are done.") } else {
-                voice.say("Before you go. " + q.joined(separator: " ... "))
+            if q.isEmpty { voice.say(count + "You have everything else. Tap Finish when you are done.") } else {
+                let list: String = q.joined(separator: " ... ")
+                voice.say(count + "Before you go. " + list)
             }
         }
     }
@@ -159,7 +171,7 @@ final class Walk: ObservableObject {
                 var d = await glasses.takePhoto()
                 if d == nil, glasses.ready { try? await Task.sleep(for: .seconds(1)); d = await glasses.takePhoto() }
                 if let d {
-                    do { try box.photo(d, estimate: e.id); roll.took(Date()); problem = ""; Tone.photo() } catch { problem = "Could not save the picture. Is the phone full?"; Tone.problem() }
+                    do { try box.photo(d, estimate: e.id); roll.took(Date()); problem = ""; Tone.photo(); let copy = await Roll.keep(d); glasses.say("copy in Photos \(copy)") } catch { problem = "Could not save the picture. Is the phone full?"; Tone.problem() }
                 } else { problem = "That picture did not save. Take it again."; Tone.problem(); voice.say("That picture did not save. Take it again.") }
                 photosWaiting = max(0, photosWaiting - 1)
             }

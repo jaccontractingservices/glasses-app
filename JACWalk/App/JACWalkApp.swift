@@ -118,7 +118,7 @@ struct WalkBar: View {
         if !glasses.ready { return glasses.status }
         return glasses.buttonReady ? "Glasses and button ready" : "Glasses ready, button not reported yet"
     }
-    private var counts: String { "\(walk.pictures) picture\(walk.pictures == 1 ? "" : "s") saved" }
+    private var counts: String { walk.pictures == 1 ? "1 picture saved" : "\(walk.pictures) pictures saved" }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {

@@ -49,8 +49,17 @@ final class Glasses: ObservableObject {
 
     /// What the phone knows about the glasses right now, for the log.
     func look() {
-        let l = Wearables.shared.devices.compactMap { Wearables.shared.deviceForIdentifier($0) }
-        say(l.isEmpty ? "no glasses in Meta's list" : l.map { "\($0.deviceType()) link \($0.linkState) \($0.compatibility()) worn \($0.donState)" }.joined(separator: ", "))
+        let ids = Wearables.shared.devices
+        if ids.isEmpty { say("no glasses in Meta's list"); return }
+        for id in ids {
+            guard let d = Wearables.shared.deviceForIdentifier(id) else { say("glasses without details"); continue }
+            let kind: String = String(describing: d.deviceType())
+            let link: String = String(describing: d.linkState)
+            let fit: String = String(describing: d.compatibility())
+            let worn: String = String(describing: d.donState)
+            say(kind + " link " + link)
+            say(fit + " worn " + worn)
+        }
     }
     /// Waits until the camera can be used.
     func wait(_ seconds: Double) async -> Bool {

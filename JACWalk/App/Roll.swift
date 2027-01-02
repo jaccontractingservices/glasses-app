@@ -59,6 +59,25 @@ final class Roll: NSObject, PHPhotoLibraryChangeObserver {
             }
         } while again
     }
+    /// A second copy of every picture, in the phone's own Photos.
+    static func keep(_ jpeg: Data) async -> Bool {
+        guard allowed else { return false }
+        let name = "JAC Estimates"
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let add = PHAssetCreationRequest.forAsset()
+                add.addResource(with: .photo, data: jpeg, options: nil)
+                guard let made = add.placeholderForCreatedAsset else { return }
+                var album: PHAssetCollection?
+                PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil).enumerateObjects { c, _, stop in
+                    if c.localizedTitle == name { album = c; stop.pointee = true }
+                }
+                let to = album.flatMap { PHAssetCollectionChangeRequest(for: $0) } ?? PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: name)
+                to.addAssets([made] as NSArray)
+            }
+            return true
+        } catch { return false }
+    }
     /// Only Meta AI's album. Her own pictures are never touched.
     private static func album() -> PHAssetCollection? {
         var hit: PHAssetCollection?
