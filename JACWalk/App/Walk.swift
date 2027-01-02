@@ -45,24 +45,28 @@ final class Walk: ObservableObject {
         guard await Listener.allowed() else { error = "Allow Microphone and Speech Recognition for JAC App in iPhone Settings."; return }
         let roll = await Roll.ask()
         glasses.clearLog()
-        if Listener.useGlasses { glasses.say("glasses microphone, button left to Meta AI") } else if glasses.registered { let ok = await glasses.askCamera(); glasses.say("camera permission \(ok)") } else { glasses.say("glasses not registered") }
+        if glasses.registered { let ok = await glasses.askCamera(); glasses.say("camera permission \(ok)") } else { glasses.say("glasses not registered") }
         logic = NoteLogic(); live = ""; pictures = 0
         // it listens the whole visit; the conversation is organized at the end
         logic.set(on: true)
         do { try await ear.start() } catch { self.error = error.localizedDescription; return }
         current = e; began = Date()
+        // in a pocket the screen goes dark by itself but the app keeps working, so pictures go up right away
+        UIApplication.shared.isIdleTimerDisabled = true
+        UIDevice.current.isProximityMonitoringEnabled = true
         store.set(e.id, forKey: "openFor"); store.set(began.timeIntervalSince1970, forKey: "openFrom")
         glasses.say("mic \(Listener.input), \(ear.about)")
         if Listener.useGlasses, !roll { problem = "To add pictures: iPhone Settings > Apps > JAC App > Photos > Full Access." }
         glasses.say("photos \(roll ? "allowed" : "not allowed")")
         Tone.listening()
-        // with the glasses as the microphone their camera cannot run, so the button is left to Meta AI
-        if !Listener.useGlasses { glasses.start() }
+        glasses.start()
     }
     func end() {
         guard let e = current, busy.isEmpty else { return }
         busy = "Finishing the last words…"
         Task {
+            UIApplication.shared.isIdleTimerDisabled = false
+            UIDevice.current.isProximityMonitoringEnabled = false
             await ear.stop()
             for _ in 0..<200 where photosWaiting > 0 { try? await Task.sleep(for: .milliseconds(100)) }
             if !live.isEmpty { heard(live) }
@@ -94,11 +98,14 @@ final class Walk: ObservableObject {
     func picture() {
         guard let e = current, Date().timeIntervalSince(lastPress) > 1.2 else { return }
         lastPress = Date()
-        if Listener.useGlasses { problem = "Press the button on the glasses for that picture."; Tone.problem(); return }
+        // not connected as a camera: a press still makes a normal Meta AI picture, and that one is added later
+        guard glasses.ready else { problem = "Press the button on the glasses. That picture is added when Meta AI brings it to your phone."; Tone.problem(); glasses.say("picture asked, glasses not ready"); return }
         photosWaiting += 1
         Tone.hold()
         guard photosWaiting == 1 else { return }
         Task {
+            await ear.lend()
+            glasses.say("mic for the picture \(Listener.input)")
             while photosWaiting > 0, current?.id == e.id {
                 var d = await glasses.takePhoto()
                 if d == nil, glasses.ready { try? await Task.sleep(for: .seconds(1)); d = await glasses.takePhoto() }
@@ -107,6 +114,9 @@ final class Walk: ObservableObject {
                 } else { problem = "That picture did not come through. Take it again."; Tone.problem() }
                 photosWaiting = max(0, photosWaiting - 1)
             }
+            ear.takeBack()
+            try? await Task.sleep(for: .seconds(2))
+            glasses.say("mic after the picture \(Listener.input)")
         }
     }
 }

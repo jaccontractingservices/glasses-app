@@ -1,4 +1,5 @@
 import AVFoundation
+import AudioToolbox
 import Speech
 
 /// Listens the whole walkthrough. iOS 26 has a recognizer made for long conversations; older
@@ -49,9 +50,10 @@ final class Listener: NSObject {
     private var clock: Task<Void, Never>?
     private var failures = 0
     private var ear: Any?
+    private var lent = false
     /// Three ways to listen. A small clip-on microphone plugged into the phone wins when it is there.
-    /// The glasses' own microphone blocks their camera for apps, so then the button is left to Meta AI
-    /// and the pictures come in from its album.
+    /// The glasses' microphone and their camera cannot run together, so for a picture the iPhone
+    /// listens for a few seconds and then the glasses take over again.
     static var usePhone: Bool { get { UserDefaults.standard.bool(forKey: "phoneMic") } set { UserDefaults.standard.set(newValue, forKey: "phoneMic") } }
     static var clipOn: AVAudioSessionPortDescription? { AVAudioSession.sharedInstance().availableInputs?.first { $0.portType == .usbAudio || $0.portType == .headsetMic } }
     static var useGlasses: Bool { !usePhone && clipOn == nil }
@@ -131,16 +133,17 @@ final class Listener: NSObject {
     private func mic() throws {
         let s = AVAudioSession.sharedInstance()
         // the list of microphones is only complete once recording is allowed
-        if s.category != .playAndRecord { try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP]) }
-        if Self.useGlasses {
+        if s.category != .playAndRecord { try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker]) }
+        if Self.useGlasses, !lent {
             if !(s.category == .playAndRecord && Self.onGlasses) {
                 try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
                 try s.setActive(true)
                 if let g = s.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) { try? s.setPreferredInput(g) }
             }
         } else {
-            // no hands-free Bluetooth at all: that is what blocks the camera
-            try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+            // no glasses sound at all: hands-free blocks their camera, and playing music-style makes pictures slow
+            try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try? s.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try s.setActive(true)
             if let m = Self.clipOn ?? s.availableInputs?.first(where: { $0.portType == .builtInMic }) { try? s.setPreferredInput(m) }
         }
@@ -162,6 +165,23 @@ final class Listener: NSObject {
             try? await Task.sleep(for: .milliseconds(400))
             if self.running, !self.engine.isRunning { self.restart() }
         }
+    }
+    /// Lets go of the glasses' microphone so their camera can run. The iPhone keeps listening.
+    func lend() async {
+        guard running, Self.useGlasses, !lent else { return }
+        lent = true
+        engine.stop()
+        restart()
+        for _ in 0..<30 where Self.onGlasses { try? await Task.sleep(for: .milliseconds(100)) }
+        // Meta: the sound has to be settled before the camera starts
+        try? await Task.sleep(for: .milliseconds(700))
+    }
+    func takeBack() {
+        guard lent else { return }
+        lent = false
+        guard running else { return }
+        engine.stop()
+        restart()
     }
     private func restart() {
         // sound from before and after can have different formats, so never mix them in one recognizer
@@ -317,8 +337,10 @@ enum Tone {
     static func listening() { play([660, 990]) }
     static func saved() { play([1175, 1175]) }
     static func hold() { play([990]) }
-    static func photo() { play([880, 1175, 1480]) }
-    static func problem() { play([330, 220]) }
+    static func photo() { buzz(1); play([880, 1175, 1480]) }
+    static func problem() { buzz(3); play([330, 220]) }
+    /// The phone is in a pocket: one buzz is a saved picture, three is try again.
+    private static func buzz(_ n: Int) { Task { for _ in 0..<n { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate); try? await Task.sleep(for: .milliseconds(600)) } } }
     private static func play(_ f: [Double]) {
         let rate = 16000, n = 1500
         var d = Data("RIFF".utf8)

@@ -132,12 +132,12 @@ final class Glasses: ObservableObject {
         defer { taking = false }
         let tokens = ListenerTokenBag(), box = Box()
         do {
-            guard let camera = try session.addCamera(config: StreamConfiguration(videoCodec: .raw, resolution: .medium, frameRate: 15)) else { return nil }
+            guard let camera = try session.addCamera(config: StreamConfiguration(videoCodec: .hvc1, resolution: .medium, frameRate: 15)) else { return nil }
             defer { tokens.clear(); camera.stop() }
             let stream = camera.stream
             stream.videoFramePublisher.listen { f in
-                guard let im = f.makeUIImage() else { return }
-                Task { @MainActor in box.frames += 1; box.last = im }
+                let im = f.makeUIImage()
+                Task { @MainActor in box.frames += 1; if let im { box.last = im } }
             }.store(in: tokens)
             stream.photoDataPublisher.listen { p in let d = p.data; Task { @MainActor in box.photo = d } }.store(in: tokens)
             stream.errorPublisher.listen { e in Task { @MainActor in box.error = "\(e)" } }.store(in: tokens)

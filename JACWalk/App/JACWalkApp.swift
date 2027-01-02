@@ -70,8 +70,8 @@ struct Home: View {
         }
         .onChange(of: phase) { _, p in if p == .active { Task { await walk.roll.look(); await box.send() } } }
         .confirmationDialog("Listen with", isPresented: $mics, titleVisibility: .visible) {
-            Button("Glasses (hears mostly you)") { Listener.usePhone = false }
-            Button("iPhone (hears everybody, keep it out of a bag)") { Listener.usePhone = true }
+            Button("iPhone or clip-on microphone") { Listener.usePhone = true }
+            Button("Glasses") { Listener.usePhone = false }
         }
         .alert("Connect your glasses first", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
             Button("Connect glasses") { glasses.connect() }
@@ -99,7 +99,6 @@ struct WalkBar: View {
         return h.isEmpty ? "Just talk. The notes are written when you tap Finish." : "…" + h
     }
     private var gear: String {
-        if Listener.useGlasses { return "Press the glasses button for pictures. They are added when Meta AI brings them to your phone." }
         if !glasses.ready { return glasses.status }
         return glasses.buttonReady ? "Glasses and button ready" : "Glasses ready, button not reported yet"
     }
