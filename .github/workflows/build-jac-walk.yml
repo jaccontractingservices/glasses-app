@@ -1,6 +1,6 @@
 # Builds the iPhone app on GitHub's Mac computers, so no Mac is needed.
-# It starts by itself after you upload the files. Result: "jac-walk-..." under Artifacts.
-name: Build JAC Walk
+# It starts by itself after you upload the files. Result: "jac-app-..." under Artifacts.
+name: Build JAC App
 
 on:
   workflow_dispatch:
@@ -64,10 +64,10 @@ jobs:
           APP=build/Build/Products/Release-iphoneos/JACWalk.app
           test -d "$APP" || { echo "App not found"; exit 1; }
           mkdir Payload && cp -R "$APP" Payload/
-          zip -qry JACWalk.ipa Payload
+          zip -qry JAC-App.ipa Payload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: jac-walk-${{ matrix.runner }}
-          path: JACWalk/JACWalk.ipa
+          name: jac-app-${{ matrix.runner }}
+          path: JACWalk/JAC-App.ipa
           retention-days: 30
