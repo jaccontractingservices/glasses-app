@@ -1,0 +1,16 @@
+import Foundation
+func check(_ ok: Bool, _ what: String) { if !ok { print("FAILED: \(what)"); exit(1) } }
+var n = NoteLogic()
+check(n.hear("So how long have you lived here") == .init() && n.draft.isEmpty, "client talk is dropped")
+var r = n.hear("great. Note, master bedroom is 14 by 16")
+check(r.started && !r.photo && n.draft == "master bedroom is 14 by 16" && n.mode == .note, "note \(n.draft)")
+_ = n.hear("walls in Alabaster"); check(n.draft == "master bedroom is 14 by 16. walls in Alabaster", "pause keeps going \(n.draft)")
+check(n.take().hasSuffix("Alabaster") && n.mode == .waiting && n.draft.isEmpty, "take")
+r = n.hear("Note take a picture."); check(r.photo && n.draft.isEmpty, "photo \(n.draft)"); _ = n.take()
+r = n.hear("Note"); check(r.started && n.mode == .note, "note alone"); _ = n.hear("two closets"); check(n.draft == "two closets", "after note alone"); _ = n.take()
+r = n.hear("Notes on. Kitchen backsplash is 10 feet by 18 inches"); check(n.mode == .on && n.draft == "Kitchen backsplash is 10 feet by 18 inches", "notes on \(n.draft)")
+_ = n.take(); check(n.mode == .on, "stays on"); r = n.hear("add baseboards, notes off. And where are you from")
+check(n.mode == .waiting && r.finished && n.draft == "add baseboards", "notes off \(n.draft)"); _ = n.take()
+r = n.hear("Note, water stain here, take a picture, needs repair"); check(r.photo && n.draft.contains("water stain here") && n.draft.contains("needs repair"), "mixed \(n.draft)"); _ = n.take()
+check(n.hear("I noticed that").started == false, "noticed is not note")
+print("Note checks passed")
